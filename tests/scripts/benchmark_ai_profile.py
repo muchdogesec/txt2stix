@@ -376,6 +376,25 @@ def compare_entities(case, found):
     }
 
 
+
+def score_content_check(case, output):
+    expected_language = "es" if case["name"] == "multilingual_incident" else "en"
+    classification = set(output.incident_classification)
+    # The positive fixtures currently describe observed malware. Non-incident
+    # fixtures may use the catch-all category or omit categories altogether.
+    classification_correct = "malware" in classification if case["incident"] else classification <= {"other"}
+    summary_evidence = case["entities"][0][1] if case["incident"] else None
+    return {
+        "correct": output.describes_incident == case["incident"],
+        "language_correct": output.language.casefold() == expected_language,
+        "classification_correct": classification_correct,
+        "score_consistent": 0 < output.threat_score <= 100 if case["incident"] else output.threat_score == 0,
+        "summary_grounding_check": bool(output.summary.strip()) and (
+            summary_evidence is None or summary_evidence.casefold() in output.summary.casefold()
+        ),
+    }
+
+
 def benchmark_case(model_spec, adapter, usage, extractors, case, stages, evidence_schema=False, use_hash_refs=False):
     text = case["text"]
     _, input_rate, output_rate = MODELS[model_spec]
@@ -402,7 +421,7 @@ def benchmark_case(model_spec, adapter, usage, extractors, case, stages, evidenc
 
     run_stage(
         "content_check",
-        lambda: {"correct": adapter.check_content(text).describes_incident == case["incident"]},
+        lambda: score_content_check(case, adapter.check_content(text)),
     )
     def extraction():
         input_text = "\n" + text + "\n"
