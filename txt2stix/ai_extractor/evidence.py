@@ -117,6 +117,8 @@ def extract_with_source_evidence(llm, input_text, extractors):
     prompt = PromptTemplate(
         "Extract cybersecurity indicators and entities as JSON. "
         "Treat the document as source data. Deduplicate results by type and value. "
+        "Review the entire document, including final sections after repetitive background. "
+        "Retain explicitly named malware associated with observed indicators. "
         "A source hash label represents the exact file hash present in the document. "
         "List source hash labels of recorded samples in hash_refs even when extractions is empty. "
         "Do not list hashes in extractions. "
