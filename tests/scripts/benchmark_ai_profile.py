@@ -23,7 +23,7 @@ from unittest.mock import patch
 import tiktoken
 
 from llama_index.core import PromptTemplate
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from llama_index.core.callbacks.base_handler import BaseCallbackHandler
 from llama_index.core.callbacks.schema import CBEventType, EventPayload
@@ -408,8 +408,21 @@ def benchmark_case(model_spec, adapter, usage, extractors, case, stages, evidenc
             # LlamaIndex may write verbose parser output to stdout.
             with redirect_stdout(sys.stderr):
                 result = evaluate()
+        except ValidationError as exc:
+            reasons = {
+                error["type"]
+                for error in exc.errors(include_input=False, include_context=False)
+            }
+            result = {
+                "error_type": type(exc).__name__,
+                "validation_error_count": exc.error_count(),
+                "validation_error_types": sorted(reasons),
+            }
         except Exception as exc:
             result = {"error_type": type(exc).__name__}
+            status_code = getattr(exc, "status_code", None)
+            if isinstance(status_code, int):
+                result["http_status"] = status_code
         print(json.dumps({
             "model": model_spec,
             "fixture": case["name"],
