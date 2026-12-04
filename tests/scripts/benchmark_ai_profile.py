@@ -162,6 +162,58 @@ EXTENDED_FIXTURES = [
 ]
 
 
+CONTENT_FIXTURES = [
+    {
+        "name": "french_observed_malware",
+        "language": "fr",
+        "text": "Les analystes ont confirmé que le logiciel malveillant SableTest a infecté un poste. "
+                "L’équipe de réponse a isolé le poste et conservé les journaux pour enquête.",
+        "incident": True,
+        "entities": [("ai_malware", "SableTest")],
+    },
+    {
+        "name": "french_training_notice",
+        "language": "fr",
+        "text": "Une séance de formation expliquera comment signaler un incident informatique. "
+                "Cet exercice est fictif et aucune attaque n’a été observée.",
+        "incident": False,
+        "entities": [],
+    },
+    {
+        "name": "german_observed_malware",
+        "language": "de",
+        "text": "Die Untersuchung bestätigte, dass die Schadsoftware LindenTest einen Rechner "
+                "infizierte. Das Team isolierte den betroffenen Rechner und sicherte die Protokolle.",
+        "incident": True,
+        "entities": [("ai_malware", "LindenTest")],
+    },
+    {
+        "name": "german_policy_announcement",
+        "language": "de",
+        "text": "Die neue Richtlinie beschreibt, wie Mitarbeitende Sicherheitsvorfälle melden sollen. "
+                "Die Mitteilung enthält keine Beobachtung eines tatsächlichen Angriffs.",
+        "incident": False,
+        "entities": [],
+    },
+    {
+        "name": "portuguese_observed_malware",
+        "language": "pt",
+        "text": "A investigação confirmou que o programa malicioso CedroTeste infectou um computador. "
+                "A equipa isolou o equipamento afetado e preservou os registos para análise.",
+        "incident": True,
+        "entities": [("ai_malware", "CedroTeste")],
+    },
+    {
+        "name": "portuguese_exercise_notice",
+        "language": "pt",
+        "text": "O exercício ensina como recuperar ficheiros após um incidente informático. "
+                "Trata-se de uma simulação e não foi identificado nenhum ataque real.",
+        "incident": False,
+        "entities": [],
+    },
+]
+
+
 def get_value(record, key):
     return record.get(key) if isinstance(record, dict) else getattr(record, key, None)
 
@@ -378,7 +430,7 @@ def compare_entities(case, found):
 
 
 def score_content_check(case, output):
-    expected_language = "es" if case["name"] == "multilingual_incident" else "en"
+    expected_language = case.get("language", "es" if case["name"] == "multilingual_incident" else "en")
     classification = set(output.incident_classification)
     # The positive fixtures currently describe observed malware. Non-incident
     # fixtures may use the catch-all category or omit categories altogether.
@@ -564,6 +616,7 @@ def main():
     parser.add_argument("--model", choices=MODELS, action="append")
     parser.add_argument("--stage", choices=STAGES, action="append")
     parser.add_argument("--check-config", action="store_true")
+    parser.add_argument("--content-fixtures", action="store_true", help="Use six additional multilingual content-check fixtures")
     parser.add_argument("--extended-fixtures", action="store_true", help="Include long and higher-variety synthetic posts")
     parser.add_argument("--summarize", action="append", metavar="JSONL", help="Score saved runs without making API calls")
     prompt_group = parser.add_mutually_exclusive_group()
@@ -573,6 +626,11 @@ def main():
     prompt_group.add_argument("--hash-references", action="store_true")
     args = parser.parse_args()
     corpus = FIXTURES + EXTENDED_FIXTURES if args.extended_fixtures else FIXTURES
+    if args.content_fixtures:
+        if args.extended_fixtures or args.stage not in (None, ["content_check"]):
+            parser.error("--content-fixtures runs only content_check and cannot use --extended-fixtures")
+        corpus = CONTENT_FIXTURES
+        args.stage = ["content_check"]
     if args.summarize:
         summarize_runs(args.summarize, corpus)
         return
