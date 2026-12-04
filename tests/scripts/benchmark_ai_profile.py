@@ -214,6 +214,60 @@ CONTENT_FIXTURES = [
 ]
 
 
+EXTRACTION_FIXTURES = [
+    {
+        "name": "repeated_and_distinct_sample_hashes",
+        "text": (
+            f"The SHA-256 of the first collected sample was {'ab' * 32}."
+            f" The analyst verified that same SHA-256 again: {'ab' * 32}."
+            f" A second sample had SHA-256 {'cd' * 32} and MD5 {'12' * 16}."
+        ),
+        "entities": [
+            ("ai_file_hash_sha_256", "ab" * 32),
+            ("ai_file_hash_sha_256", "cd" * 32),
+            ("ai_file_hash_md5", "12" * 16),
+        ],
+    },
+    {
+        "name": "portuguese_host_observables",
+        "text": (
+            "A análise confirmou que o programa malicioso CedroTeste comunicou com "
+            "o endereço IPv4 198.51.100.48 e o domínio relatorio.example."
+            " O artefacto foi guardado com o nome amostra.exe."
+        ),
+        "entities": [
+            ("ai_malware", "CedroTeste"),
+            ("ai_ipv4_address_only", "198.51.100.48"),
+            ("ai_domain_name_only", "relatorio.example"),
+            ("ai_file_name", "amostra.exe"),
+        ],
+    },
+    {
+        "name": "reference_like_source_text_and_sha512",
+        "text": (
+            "The lab named the collection SOURCE_HASH for its archive."
+            f" Analysts recorded a SHA-512 sample digest of {'87' * 64}."
+            " The collection label is a name and is not a file hash."
+        ),
+        "entities": [("ai_file_hash_sha_512", "87" * 64)],
+    },
+    {
+        "name": "mixed_case_digests_and_ipv6",
+        "text": (
+            f"The test file sample.bin had SHA-1 {'aB' * 20}."
+            f" The lab also computed its SHA-256 {'cD' * 32}."
+            " It logged a connection from IPv6 address 2001:db8::42."
+        ),
+        "entities": [
+            ("ai_file_name", "sample.bin"),
+            ("ai_file_hash_sha_1", "aB" * 20),
+            ("ai_file_hash_sha_256", "cD" * 32),
+            ("ai_ipv6_address_only", "2001:db8::42"),
+        ],
+    },
+]
+
+
 def get_value(record, key):
     return record.get(key) if isinstance(record, dict) else getattr(record, key, None)
 
@@ -616,8 +670,10 @@ def main():
     parser.add_argument("--model", choices=MODELS, action="append")
     parser.add_argument("--stage", choices=STAGES, action="append")
     parser.add_argument("--check-config", action="store_true")
-    parser.add_argument("--content-fixtures", action="store_true", help="Use six additional multilingual content-check fixtures")
-    parser.add_argument("--extended-fixtures", action="store_true", help="Include long and higher-variety synthetic posts")
+    fixture_group = parser.add_mutually_exclusive_group()
+    fixture_group.add_argument("--content-fixtures", action="store_true", help="Use six multilingual content-check fixtures")
+    fixture_group.add_argument("--extraction-fixtures", action="store_true", help="Use four extraction evidence fixtures")
+    fixture_group.add_argument("--extended-fixtures", action="store_true", help="Include long and higher-variety synthetic posts")
     parser.add_argument("--summarize", action="append", metavar="JSONL", help="Score saved runs without making API calls")
     prompt_group = parser.add_mutually_exclusive_group()
     prompt_group.add_argument("--compact-prompt", action="store_true")
@@ -627,10 +683,15 @@ def main():
     args = parser.parse_args()
     corpus = FIXTURES + EXTENDED_FIXTURES if args.extended_fixtures else FIXTURES
     if args.content_fixtures:
-        if args.extended_fixtures or args.stage not in (None, ["content_check"]):
-            parser.error("--content-fixtures runs only content_check and cannot use --extended-fixtures")
+        if args.stage not in (None, ["content_check"]):
+            parser.error("--content-fixtures runs only content_check")
         corpus = CONTENT_FIXTURES
         args.stage = ["content_check"]
+    if args.extraction_fixtures:
+        if args.stage not in (None, ["extraction"]):
+            parser.error("--extraction-fixtures runs only extraction")
+        corpus = EXTRACTION_FIXTURES
+        args.stage = ["extraction"]
     if args.summarize:
         summarize_runs(args.summarize, corpus)
         return
