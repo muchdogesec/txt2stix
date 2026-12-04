@@ -10,4 +10,4 @@ class FileHashSHA2_512Extractor(BaseExtractor):
     """
 
     name = "pattern_file_hash_sha_512"
-    extraction_regex = r'^[0-9a-fA-F]{128}$'
+    extraction_regex = r'(?<!\w)[0-9a-fA-F]{128}(?!\w)'

@@ -349,7 +349,12 @@ def log_notes(content, type):
 
 
 def run_extractors(
-    extractors_map, text_content, ai_extractors: list[BaseAIExtractor] = [], **kwargs
+    extractors_map,
+    text_content,
+    ai_extractors: list[BaseAIExtractor] = [],
+    *,
+    strict=False,
+    **kwargs,
 ):
     """Run extraction calls (lookup, pattern, AI) and return a dict of all extracts.
 
@@ -369,6 +374,8 @@ def run_extractors(
             )
             all_extracts["lookup"] = lookup_extracts
         except Exception as e:
+            if strict:
+                raise
             logging.exception("lookup extraction failed", exc_info=True)
 
     if extractors_map.get("pattern"):
@@ -383,6 +390,8 @@ def run_extractors(
             )
             all_extracts["pattern"] = pattern_extracts
         except Exception as e:
+            if strict:
+                raise
             logging.exception("pattern extraction failed", exc_info=True)
 
     if extractors_map.get("ai"):
@@ -395,6 +404,8 @@ def run_extractors(
                 )
                 all_extracts[f"ai-{extractor.extractor_name}"] = ai_extracts
             except Exception as e:
+                if strict:
+                    raise
                 logging.exception(
                     "AI extraction failed for %s",
                     extractor.extractor_name,
@@ -421,7 +432,7 @@ def process_extracts(bundler: txt2stixBundler, all_extracts: dict):
 
 
 def extract_relationships(
-    text_content, all_extracts, ai_extractor_session: BaseAIExtractor
+    text_content, all_extracts, ai_extractor_session: BaseAIExtractor, *, strict=False
 ):
     relationships = None
     try:
@@ -433,6 +444,8 @@ def extract_relationships(
         relationships = rel.model_dump()
         log_notes(relationships, "Relationships")
     except Exception as e:
+        if strict:
+            raise
         logging.exception("Relationship extraction failed: %s", e)
     return relationships
 
@@ -469,8 +482,11 @@ def run_txt2stix(
     ignore_extraction_boundary=False,
     ai_extract_if_no_incidence=True,  # continue even if ai_content_check fails
     txt2stix_data: Txt2StixData = None,
+    *,
+    strict=False,
     **kwargs,
 ) -> Txt2StixData:
+    """Extract and build a bundle, propagating configured stage errors in strict mode."""
     # First, perform extraction-phase (LLM and extractor calls). This does not
     # modify the provided bundler so the results can be saved and replayed.
     # skip extraction phase if txt2stix_data is passed
@@ -486,6 +502,7 @@ def run_txt2stix(
             relationship_mode=relationship_mode,
             ignore_extraction_boundary=ignore_extraction_boundary,
             ai_extract_if_no_incidence=ai_extract_if_no_incidence,
+            strict=strict,
         )
     else:
         logging.info("=== Skipping Extraction Phase (replaying saved data) ===")
@@ -499,6 +516,7 @@ def run_txt2stix(
         ai_create_attack_navigator_layer=ai_create_attack_navigator_layer,
         ai_settings_relationships=ai_settings_relationships,
         ai_content_check_provider=ai_content_check_provider,
+        strict=strict,
     )
     return txt2stix_data
 
@@ -513,6 +531,8 @@ def extraction_phase(
     relationship_mode="standard",
     ignore_extraction_boundary=False,
     ai_extract_if_no_incidence=True,
+    *,
+    strict=False,
     **kwargs,
 ) -> Txt2StixData:
     """Perform token validation and run extractors/AI models. Does NOT modify a bundler."""
@@ -551,6 +571,7 @@ def extraction_phase(
             preprocessed_text,
             ai_extractors=ai_settings_extractions,
             ignore_extraction_boundary=ignore_extraction_boundary,
+            strict=strict,
         )
 
         if (
@@ -559,7 +580,10 @@ def extraction_phase(
             and sum(map(lambda x: len(x), txt2stix_data.extractions.values()))
         ):
             txt2stix_data.relationships = extract_relationships(
-                preprocessed_text, txt2stix_data.extractions, ai_settings_relationships
+                preprocessed_text,
+                txt2stix_data.extractions,
+                ai_settings_relationships,
+                strict=strict,
             )
     return txt2stix_data
 
@@ -572,6 +596,8 @@ def processing_phase(
     ai_create_attack_navigator_layer=False,
     ai_settings_relationships=None,
     ai_content_check_provider=None,
+    *,
+    strict=False,
 ):
     """Process extracted `data` into the given `bundler` without invoking LLMs."""
     for d in itertools.chain([], *(data.extractions or {}).values()):
@@ -623,6 +649,8 @@ def processing_phase(
                 )
             )
     except Exception:
+        if strict:
+            raise
         logging.exception("attack flow / navigator generation failed", exc_info=True)
 
 
