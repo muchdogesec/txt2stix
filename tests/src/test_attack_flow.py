@@ -29,6 +29,22 @@ def test_flow_without_attack_techniques_skips_tactics_lookup(objects):
     get_tactics.assert_not_called()
 
 
+def test_attack_flow_item_accepts_explicit_null_details():
+    item = AttackFlowItem.model_validate({
+        "position": 0,
+        "attack_technique_id": "T1059.001",
+        "name": "PowerShell",
+        "description": "The report identifies PowerShell.",
+        "context": None,
+        "objective": None,
+        "variants": None,
+    })
+
+    assert item.context is None
+    assert item.objective is None
+    assert item.variants is None
+
+
 def test_parse_flow(dummy_report, dummy_objects, dummy_flow):
     tactics = get_all_tactics()
     techniques = get_techniques_from_extracted_objects(dummy_objects, tactics)
