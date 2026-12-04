@@ -14,7 +14,10 @@ def fixed_taxonomy_instructions(extractors):
     header = [
         "Use only the extraction keys listed below. Extract only directly evidenced values.",
         "Preserve a literal quote in original_text. Keep distinct types for bare IPs, CIDRs, and IPs with ports.",
-        "For hexadecimal identifiers require the exact length and supporting context. For MITRE techniques require explicit evidence.",
+        "For hexadecimal identifiers require the exact length and supporting context.",
+        "For MITRE ATT&CK, assign a matrix-specific ID when a quoted name or concrete observed behavior supports it, "
+        "even if the identifier is absent. Set value to the ATT&CK ID only, and copy the source quote into "
+        "original_text. Omit the row if you cannot provide a valid ID. Do not map generic mentions or inferred intent.",
         "Return an empty list if the text contains none of the listed types.",
     ]
     return "\n".join(header + [
@@ -64,8 +67,11 @@ def validate_evidence(items, input_text, allowed_types):
             if item.type in ATTACK_TYPES:
                 value_ids = {match.upper() for match in ATTACK_ID.findall(value)}
                 evidence_ids = {match.upper() for match in ATTACK_ID.findall(evidence)}
-                if len(value_ids) == 1 and value_ids <= evidence_ids:
-                    value = next(iter(value_ids))
+                if len(value_ids) != 1:
+                    continue
+                if not ATTACK_ID.fullmatch(value) and not value_ids <= evidence_ids:
+                    continue
+                value = next(iter(value_ids))
         if not offsets:
             continue
         rows.append({

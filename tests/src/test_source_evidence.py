@@ -10,7 +10,11 @@ def test_luna_source_evidence_restores_exact_hash_and_attack_id(monkeypatch):
     monkeypatch.setenv("TXT2STIX_LUNA_SOURCE_EVIDENCE", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
     digest = "aB" * 32
-    source = f"SOURCE_HEX and TXT2STIX_HEX1 appear here. Sample {digest}, again {digest}. PowerShell (T1059.001)."
+    observed_behavior = "Audit confirmed the process used the Windows command shell."
+    source = (
+        f"SOURCE_HEX and TXT2STIX_HEX1 appear here. Sample {digest}, again {digest}. "
+        f"PowerShell (T1059.001). {observed_behavior}"
+    )
     extractors = [
         SimpleNamespace(extraction_key="ai_file_hash_sha_256", name="SHA-256"),
         SimpleNamespace(extraction_key="ai_mitre_attack_enterprise", name="MITRE ATT&CK Enterprise"),
@@ -23,6 +27,17 @@ def test_luna_source_evidence_restores_exact_hash_and_attack_id(monkeypatch):
                 original_text="PowerShell (T1059.001)",
                 value="PowerShell (t1059.001)",
             ),
+            EvidenceItem(
+                type="ai_mitre_attack_enterprise",
+                original_text=observed_behavior,
+                value="T1059.003",
+            ),
+            EvidenceItem(type="ai_mitre_attack_enterprise", original_text=observed_behavior),
+            EvidenceItem(
+                type="ai_mitre_attack_enterprise",
+                original_text=observed_behavior,
+                value="PowerShell (T1059.001)",
+            ),
             EvidenceItem(type="ai_mitre_attack_enterprise", original_text="missing evidence"),
             EvidenceItem(type="ai_malware", original_text="PowerShell"),
         ],
@@ -34,14 +49,15 @@ def test_luna_source_evidence_restores_exact_hash_and_attack_id(monkeypatch):
     def respond(**kwargs):
         assert kwargs["hex_labels"] == "TXT2STIX_HEX2_64_1"
         assert digest not in kwargs["input_file"]
+        assert "even if the identifier is absent" in kwargs["extractors"]
         return result
 
     with patch("txt2stix.ai_extractor.evidence.new_completion_program", return_value=respond):
         rows = adapter.extract_objects(source, extractors)
 
-    assert [row["value"] for row in rows] == ["T1059.001", digest]
-    assert rows[1]["start_index"] == [source.index(digest), source.rindex(digest)]
-    assert [row["id"] for row in rows] == ["ai-1", "ai-2"]
+    assert [row["value"] for row in rows] == ["T1059.001", "T1059.003", digest]
+    assert rows[2]["start_index"] == [source.index(digest), source.rindex(digest)]
+    assert [row["id"] for row in rows] == ["ai-1", "ai-2", "ai-3"]
 
 
 def test_luna_uses_existing_extraction_by_default(monkeypatch):
