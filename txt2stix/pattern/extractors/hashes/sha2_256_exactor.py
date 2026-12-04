@@ -11,4 +11,4 @@ class FileHashSHA2_256Extractor(BaseExtractor):
     """
 
     name = "pattern_file_hash_sha_256"
-    extraction_regex = r'^[0-9a-fA-F]{64}$'
+    extraction_regex = r'(?<!\w)[0-9a-fA-F]{64}(?!\w)'

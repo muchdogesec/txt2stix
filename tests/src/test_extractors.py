@@ -45,3 +45,14 @@ def test_extractor(extractor_name):
             ), "some positive items not extracted"
         case _:
             pass
+
+
+@pytest.mark.parametrize(("bits", "digits"), [(256, 64), (512, 128)])
+def test_sha2_hash_boundaries(bits, digits):
+    extractor = all_extractors[f"pattern_file_hash_sha_{bits}"]
+    digest = "9f" * (digits // 2)
+    text = f"{digest} next {digest}! {digest}0 prefix_{digest} {digest}"
+    [match] = pattern.extract_all([extractor], text)
+
+    assert match["value"] == digest
+    assert match["start_index"] == [0, len(digest) + len(" next "), len(text) - len(digest)]
