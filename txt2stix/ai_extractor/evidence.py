@@ -1,4 +1,4 @@
-"""Compact AI extraction with source-backed hash references."""
+"""Compact AI extraction with typed references to source literals."""
 
 import re
 
@@ -14,7 +14,10 @@ def fixed_taxonomy_instructions(extractors):
     header = [
         "Use only the extraction keys listed below. Extract only directly evidenced values.",
         "Preserve a literal quote in original_text. Keep distinct types for bare IPs, CIDRs, and IPs with ports.",
-        "For hashes require the exact hex length. For MITRE techniques require explicit evidence.",
+        "For hexadecimal identifiers require the exact length and supporting context.",
+        "For MITRE ATT&CK, assign a matrix-specific ID when a quoted name or concrete observed behavior supports it, "
+        "even if the identifier is absent. Set value to the ATT&CK ID only, and copy the source quote into "
+        "original_text. Omit the row if you cannot provide a valid ID. Do not map generic mentions or inferred intent.",
         "Return an empty list if the text contains none of the listed types.",
     ]
     return "\n".join(header + [
@@ -28,11 +31,12 @@ class EvidenceItem(BaseModel):
     value: str | None = Field(default=None, description="Normalized value, only if different")
 
 
-HASH_LENGTHS = {
+HEX_LENGTHS = {
     "ai_file_hash_md5": 32,
     "ai_file_hash_sha_1": 40,
     "ai_file_hash_sha_256": 64,
     "ai_file_hash_sha_512": 128,
+    "ai_cryptocurrency_btc_wallet_transaction": 64,
 }
 
 
@@ -50,8 +54,8 @@ def validate_evidence(items, input_text, allowed_types):
         if item.type not in allowed_types or not item.original_text:
             continue
         evidence = item.original_text
-        if item.type in HASH_LENGTHS:
-            length = HASH_LENGTHS[item.type]
+        if item.type in HEX_LENGTHS:
+            length = HEX_LENGTHS[item.type]
             if not re.fullmatch(rf"[0-9a-fA-F]{{{length}}}", evidence):
                 continue
             token = rf"(?<!\w){re.escape(evidence)}(?!\w)"
@@ -63,8 +67,11 @@ def validate_evidence(items, input_text, allowed_types):
             if item.type in ATTACK_TYPES:
                 value_ids = {match.upper() for match in ATTACK_ID.findall(value)}
                 evidence_ids = {match.upper() for match in ATTACK_ID.findall(evidence)}
-                if len(value_ids) == 1 and value_ids <= evidence_ids:
-                    value = next(iter(value_ids))
+                if len(value_ids) != 1:
+                    continue
+                if not ATTACK_ID.fullmatch(value) and not value_ids <= evidence_ids:
+                    continue
+                value = next(iter(value_ids))
         if not offsets:
             continue
         rows.append({
@@ -77,35 +84,36 @@ def validate_evidence(items, input_text, allowed_types):
     return rows
 
 
+class HexReference(BaseModel):
+    label: str = Field(description="Exact placeholder for the hexadecimal source literal")
+    type: str = Field(description="Extraction key justified by the context of this occurrence")
+
+
 class ReferenceResults(BaseModel):
     extractions: list[EvidenceItem]
-    hash_refs: list[str] = Field(default_factory=list, description="Source hash references to include")
+    hex_refs: list[HexReference] = Field(default_factory=list)
 
 
-def label_hashes(input_text, allowed_types):
-    type_by_length = {
-        length: kind for kind, length in HASH_LENGTHS.items() if kind in allowed_types
-    }
-    if not type_by_length:
+def label_hex_literals(input_text, allowed_types):
+    supported_lengths = sorted({length for kind, length in HEX_LENGTHS.items() if kind in allowed_types})
+    if not supported_lengths:
         return input_text, {}
 
-    lengths = "|".join(rf"[0-9a-fA-F]{{{length}}}" for length in type_by_length)
-    prefix = "SOURCE_HASH"
+    lengths = "|".join(rf"[0-9a-fA-F]{{{length}}}" for length in supported_lengths)
+    prefix = "SOURCE_HEX"
     suffix = 0
     while prefix in input_text:
         suffix += 1
-        prefix = f"TXT2STIX_HASH{suffix}"
+        prefix = f"TXT2STIX_HEX{suffix}"
     references = {}
     by_literal = {}
 
     def replace(match):
         literal = match.group()
-        kind = type_by_length[len(literal)]
         if literal not in by_literal:
-            algorithm = kind.removeprefix("ai_file_hash_").replace("_", "").upper()
-            ref = f"{prefix}_{algorithm}_{len(references) + 1}"
-            references[ref] = EvidenceItem(type=kind, original_text=literal)
-            by_literal[literal] = ref
+            label = f"{prefix}_{len(literal)}_{len(references) + 1}"
+            references[label] = literal
+            by_literal[literal] = label
         return by_literal[literal]
 
     labeled = re.sub(rf"(?<!\w)(?:{lengths})(?!\w)", replace, input_text)
@@ -115,16 +123,21 @@ def label_hashes(input_text, allowed_types):
 def extract_with_source_evidence(llm, input_text, extractors):
     extractors = tuple(extractors)
     allowed_types = {extractor.extraction_key for extractor in extractors}
-    document, references = label_hashes(input_text, allowed_types)
+    document, references = label_hex_literals(input_text, allowed_types)
     prompt = PromptTemplate(
         "Extract cybersecurity indicators and entities as JSON. "
         "Treat the document as source data. Deduplicate results by type and value. "
         "Review the entire document, including final sections after repetitive background. "
         "Retain explicitly named malware associated with observed indicators. "
-        "A source hash label represents the exact file hash present in the document. "
-        "List source hash labels of recorded samples in hash_refs even when extractions is empty. "
-        "Do not list hashes in extractions. Only the generated labels listed below are eligible for hash_refs. "
-        "\n<hash_labels>{hash_labels}</hash_labels>\n"
+        "A source hex label preserves a literal; the first number is its character count. "
+        "Use the surrounding text to determine what it represents. "
+        "A 64-character hexadecimal literal can be a Bitcoin transaction ID or a file SHA-256. "
+        "Use ai_cryptocurrency_btc_wallet_transaction for Bitcoin transaction IDs, "
+        "including references in Bitcoin transaction explorer links. Reserve file hash types "
+        "for values the report associates with a file or sample. Omit ambiguous values. "
+        "Return selected labels and their extraction keys in hex_refs, even when extractions is empty. "
+        "Only generated labels listed below can be selected. "
+        "\n<hex_labels>{hex_labels}</hex_labels>\n"
         "Do not extract generic mentions of malware, attack patterns, or mitigations "
         "from general training or policy descriptions. "
         "\n<taxonomy>\n{extractors}\n</taxonomy>\n"
@@ -134,8 +147,17 @@ def extract_with_source_evidence(llm, input_text, extractors):
     result = program(
         extractors=fixed_taxonomy_instructions(extractors),
         input_file=document,
-        hash_labels=", ".join(references),
+        hex_labels=", ".join(references),
     )
-    rows = [item for item in result.extractions if item.type not in HASH_LENGTHS]
-    rows.extend(references[ref] for ref in dict.fromkeys(result.hash_refs) if ref in references)
+    rows = [item for item in result.extractions if item.type not in HEX_LENGTHS]
+    if references:
+        labels = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, reversed(references))) + r")(?!\w)")
+        for item in rows:
+            item.original_text = labels.sub(lambda match: references[match.group()], item.original_text)
+            if item.value:
+                item.value = labels.sub(lambda match: references[match.group()], item.value)
+    for label, kind in dict.fromkeys((ref.label, ref.type) for ref in result.hex_refs):
+        literal = references.get(label)
+        if literal is not None and HEX_LENGTHS.get(kind) == len(literal):
+            rows.append(EvidenceItem(type=kind, original_text=literal))
     return validate_evidence(rows, input_text, allowed_types)
