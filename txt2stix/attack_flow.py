@@ -134,16 +134,17 @@ def get_all_tactics():
     return tactics
 
 
+def is_mitre_attack_pattern(obj):
+    return (
+        obj["type"] == "attack-pattern"
+        and obj.get("external_references", [{"source_name": None}])[0]["source_name"] == "mitre-attack"
+    )
+
+
 def get_techniques_from_extracted_objects(objects: dict, tactics: dict):
     techniques = {}
     for obj in objects:
-        if (
-            obj["type"] == "attack-pattern"
-            and obj.get("external_references", [{"source_name": None}])[0][
-                "source_name"
-            ]
-            == "mitre-attack"
-        ):
+        if is_mitre_attack_pattern(obj):
             domain = obj["x_mitre_domains"][0]
             technique = dict(
                 domain=domain,
@@ -229,6 +230,9 @@ def extract_attack_flow_and_navigator(
     ai_settings_relationships,
     flow=None,
 ):
+    if not any(is_mitre_attack_pattern(obj) for obj in bundler.bundle.objects):
+        return None, None
+
     ex: BaseAIExtractor = ai_settings_relationships
     tactics = get_all_tactics()
     techniques = get_techniques_from_extracted_objects(bundler.bundle.objects, tactics)

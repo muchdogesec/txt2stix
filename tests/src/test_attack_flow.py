@@ -19,6 +19,16 @@ from stix2 import Report
 from txt2stix.txt2stix import parse_model
 
 
+@pytest.mark.parametrize("objects", [[], [
+    {"type": "attack-pattern", "external_references": [{"source_name": "other"}]},
+]])
+def test_flow_without_attack_techniques_skips_tactics_lookup(objects):
+    bundler = SimpleNamespace(bundle=SimpleNamespace(objects=objects))
+    with patch("txt2stix.attack_flow.get_all_tactics") as get_tactics:
+        assert extract_attack_flow_and_navigator(bundler, "", True, True, None) == (None, None)
+    get_tactics.assert_not_called()
+
+
 def test_parse_flow(dummy_report, dummy_objects, dummy_flow):
     tactics = get_all_tactics()
     techniques = get_techniques_from_extracted_objects(dummy_objects, tactics)
