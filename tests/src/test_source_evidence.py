@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from txt2stix.ai_extractor.base import BaseAIExtractor
-from txt2stix.ai_extractor.evidence import EvidenceItem, ReferenceResults
+from txt2stix.ai_extractor.evidence import EvidenceItem, HexReference, ReferenceResults
 from txt2stix.ai_extractor.openai import OpenAIExtractor
 
 
@@ -10,7 +10,7 @@ def test_luna_source_evidence_restores_exact_hash_and_attack_id(monkeypatch):
     monkeypatch.setenv("TXT2STIX_LUNA_SOURCE_EVIDENCE", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
     digest = "aB" * 32
-    source = f"SOURCE_HASH and TXT2STIX_HASH1 appear here. Sample {digest}, again {digest}. PowerShell (T1059.001)."
+    source = f"SOURCE_HEX and TXT2STIX_HEX1 appear here. Sample {digest}, again {digest}. PowerShell (T1059.001)."
     extractors = [
         SimpleNamespace(extraction_key="ai_file_hash_sha_256", name="SHA-256"),
         SimpleNamespace(extraction_key="ai_mitre_attack_enterprise", name="MITRE ATT&CK Enterprise"),
@@ -26,10 +26,13 @@ def test_luna_source_evidence_restores_exact_hash_and_attack_id(monkeypatch):
             EvidenceItem(type="ai_mitre_attack_enterprise", original_text="missing evidence"),
             EvidenceItem(type="ai_malware", original_text="PowerShell"),
         ],
-        hash_refs=["TXT2STIX_HASH2_SHA256_1", "unknown", "TXT2STIX_HASH2_SHA256_1"],
+        hex_refs=[
+            HexReference(label=label, type="ai_file_hash_sha_256")
+            for label in ("TXT2STIX_HEX2_64_1", "unknown", "TXT2STIX_HEX2_64_1")
+        ],
     )
     def respond(**kwargs):
-        assert kwargs["hash_labels"] == "TXT2STIX_HASH2_SHA256_1"
+        assert kwargs["hex_labels"] == "TXT2STIX_HEX2_64_1"
         assert digest not in kwargs["input_file"]
         return result
 
@@ -49,3 +52,41 @@ def test_luna_uses_existing_extraction_by_default(monkeypatch):
     with patch.object(BaseAIExtractor, "extract_objects", return_value=[]) as existing:
         assert adapter.extract_objects("source", []) == []
     existing.assert_called_once_with("source", [])
+
+
+def test_equal_length_literals_keep_the_type_supported_by_context(monkeypatch):
+    monkeypatch.setenv("TXT2STIX_LUNA_SOURCE_EVIDENCE", "true")
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    transaction, digest = "4a" * 32, "5B" * 32
+    url = f"https://example.test/transaction/{transaction}"
+    source = f"Bitcoin transaction {url}. File SHA-256: {digest}."
+    kinds = ("ai_cryptocurrency_btc_wallet_transaction", "ai_file_hash_sha_256", "ai_url")
+    extractors = [SimpleNamespace(extraction_key=kind, name=kind) for kind in kinds]
+    adapter = OpenAIExtractor(model="gpt-6-luna")
+
+    def respond(**kwargs):
+        assert kwargs["hex_labels"] == "SOURCE_HEX_64_1, SOURCE_HEX_64_2"
+        assert "/transaction/SOURCE_HEX_64_1" in kwargs["input_file"]
+        return ReferenceResults(
+            extractions=[
+                EvidenceItem(type="ai_url", original_text="https://example.test/transaction/SOURCE_HEX_64_1"),
+            ],
+            hex_refs=[
+                HexReference(label="SOURCE_HEX_64_1", type=kinds[0]),
+                HexReference(label="SOURCE_HEX_64_2", type=kinds[1]),
+                HexReference(label="SOURCE_HEX_64_1", type="ai_file_hash_md5"),
+                HexReference(label="SOURCE_HEX_64_2", type=kinds[2]),
+            ],
+        )
+
+    with patch("txt2stix.ai_extractor.evidence.new_completion_program", return_value=respond):
+        rows = adapter.extract_objects(source, extractors)
+
+    assert [(row["type"], row["value"]) for row in rows] == [
+        ("ai_url", url),
+        (kinds[0], transaction),
+        (kinds[1], digest),
+    ]
+    assert [row["start_index"] for row in rows] == [
+        [source.index(url)], [source.index(transaction)], [source.index(digest)],
+    ]
