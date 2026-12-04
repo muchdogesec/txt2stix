@@ -370,6 +370,10 @@ HASH_LENGTHS = {
 }
 
 
+ATTACK_TYPES = {"ai_mitre_attack_enterprise", "ai_mitre_attack_mobile", "ai_mitre_attack_ics"}
+ATTACK_ID = re.compile(r"(?<![\w.])(?:T[0-9]{4}(?:\.[0-9]{3})?|(?:TA|DS|DC|[GSMA])[0-9]{4})(?![\w]|\.[0-9])", re.IGNORECASE)
+
+
 def validate_evidence(items, input_text, allowed_types):
     rows = []
     for item in items:
@@ -386,6 +390,11 @@ def validate_evidence(items, input_text, allowed_types):
         else:
             offsets = list(find_get_indexes(evidence, input_text))
             value = item.value or evidence
+            if item.type in ATTACK_TYPES:
+                value_ids = {match.upper() for match in ATTACK_ID.findall(value)}
+                evidence_ids = {match.upper() for match in ATTACK_ID.findall(evidence)}
+                if len(value_ids) == 1 and value_ids <= evidence_ids:
+                    value = next(iter(value_ids))
         if not offsets:
             continue
         rows.append({
