@@ -25,6 +25,16 @@ class OpenAIExtractor(BaseAIExtractor, provider="openai"):
             self.llm = OpenAI(system_prompt=self.system_prompt, timeout=300, **kwargs)
         super().__init__()
 
+    def extract_objects(self, input_text, extractors):
+        if (
+            self.llm.model == "gpt-6-luna"
+            and os.environ.get("TXT2STIX_LUNA_SOURCE_EVIDENCE") == "true"
+        ):
+            from .evidence import extract_with_source_evidence
+
+            return extract_with_source_evidence(self.llm, input_text, extractors)
+        return super().extract_objects(input_text, extractors)
+
     def count_tokens(self, text):
         try:
             return len(self.llm._tokenizer.encode(text))
