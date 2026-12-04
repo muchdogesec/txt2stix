@@ -91,8 +91,10 @@ def label_hashes(input_text, allowed_types):
 
     lengths = "|".join(rf"[0-9a-fA-F]{{{length}}}" for length in type_by_length)
     prefix = "SOURCE_HASH"
+    suffix = 0
     while prefix in input_text:
-        prefix += "_"
+        suffix += 1
+        prefix = f"TXT2STIX_HASH{suffix}"
     references = {}
     by_literal = {}
 
@@ -121,14 +123,19 @@ def extract_with_source_evidence(llm, input_text, extractors):
         "Retain explicitly named malware associated with observed indicators. "
         "A source hash label represents the exact file hash present in the document. "
         "List source hash labels of recorded samples in hash_refs even when extractions is empty. "
-        "Do not list hashes in extractions. "
+        "Do not list hashes in extractions. Only the generated labels listed below are eligible for hash_refs. "
+        "\n<hash_labels>{hash_labels}</hash_labels>\n"
         "Do not extract generic mentions of malware, attack patterns, or mitigations "
         "from general training or policy descriptions. "
         "\n<taxonomy>\n{extractors}\n</taxonomy>\n"
         "<document>\n{input_file}\n</document>"
     )
     program = new_completion_program(llm, ReferenceResults, prompt, verbose=False)
-    result = program(extractors=fixed_taxonomy_instructions(extractors), input_file=document)
+    result = program(
+        extractors=fixed_taxonomy_instructions(extractors),
+        input_file=document,
+        hash_labels=", ".join(references),
+    )
     rows = [item for item in result.extractions if item.type not in HASH_LENGTHS]
     rows.extend(references[ref] for ref in dict.fromkeys(result.hash_refs) if ref in references)
     return validate_evidence(rows, input_text, allowed_types)

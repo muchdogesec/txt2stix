@@ -10,7 +10,7 @@ def test_luna_source_evidence_restores_exact_hash_and_attack_id(monkeypatch):
     monkeypatch.setenv("TXT2STIX_LUNA_SOURCE_EVIDENCE", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
     digest = "aB" * 32
-    source = f"SOURCE_HASH appears here. Sample {digest}, again {digest}. PowerShell (T1059.001)."
+    source = f"SOURCE_HASH and TXT2STIX_HASH1 appear here. Sample {digest}, again {digest}. PowerShell (T1059.001)."
     extractors = [
         SimpleNamespace(extraction_key="ai_file_hash_sha_256", name="SHA-256"),
         SimpleNamespace(extraction_key="ai_mitre_attack_enterprise", name="MITRE ATT&CK Enterprise"),
@@ -26,9 +26,14 @@ def test_luna_source_evidence_restores_exact_hash_and_attack_id(monkeypatch):
             EvidenceItem(type="ai_mitre_attack_enterprise", original_text="missing evidence"),
             EvidenceItem(type="ai_malware", original_text="PowerShell"),
         ],
-        hash_refs=["SOURCE_HASH__SHA256_1", "unknown", "SOURCE_HASH__SHA256_1"],
+        hash_refs=["TXT2STIX_HASH2_SHA256_1", "unknown", "TXT2STIX_HASH2_SHA256_1"],
     )
-    with patch("txt2stix.ai_extractor.evidence.new_completion_program", return_value=lambda **_: result):
+    def respond(**kwargs):
+        assert kwargs["hash_labels"] == "TXT2STIX_HASH2_SHA256_1"
+        assert digest not in kwargs["input_file"]
+        return result
+
+    with patch("txt2stix.ai_extractor.evidence.new_completion_program", return_value=respond):
         rows = adapter.extract_objects(source, extractors)
 
     assert [row["value"] for row in rows] == ["T1059.001", digest]
