@@ -142,3 +142,23 @@ def test_multiple_terms_in_string():
         ("term1", (0, 12, 36)),
         ("term2", (18, 6)),
     }
+
+
+@pytest.mark.parametrize(
+    ("text", "terms", "matched"),
+    [
+        ("An ALPHA and a beta-test", {"alpha", "beta", "absent"}, {"alpha"}),
+        ("An ASCII letter k", {"K", "absent"}, {"K"}),
+        ("A Unicode letter K", {"k", "absent"}, {"k"}),
+    ],
+)
+def test_lookup_prefilter_preserves_regex_matching(text, terms, matched):
+    extractor = make_extractor("unused.txt", terms=terms, stix_mapping="mapping")
+    assert {result["value"] for result in extract_all([extractor], text)} == matched
+
+
+def test_ascii_lookup_skips_regex_for_absent_terms():
+    extractor = make_extractor("unused.txt", terms={"absent", "alpha"})
+    with patch("txt2stix.lookups.find_get_indexes_re", wraps=find_get_indexes_re) as find:
+        extract_all([extractor], "An ALPHA")
+    find.assert_called_once_with("alpha", "An ALPHA")

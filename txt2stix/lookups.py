@@ -37,7 +37,11 @@ def extract_all(extractors, input_str):
     terms_ex:list[tuple[str, str, str]] = merge_lookups(extractors)
     seen_indexes = set()
     retval = []
+    ascii_text = input_str.lower() if input_str.isascii() else None
     for term, stix_mapping, slug in terms_ex:
+        # Regex IGNORECASE has additional Unicode equivalences.
+        if ascii_text is not None and term.isascii() and term.lower() not in ascii_text:
+            continue
         indexes = set(find_get_indexes_re(term, input_str))
         difference = list(indexes.difference(seen_indexes))
         seen_indexes.update(difference)
