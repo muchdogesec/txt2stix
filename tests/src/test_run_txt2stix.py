@@ -477,3 +477,13 @@ def test_langid_used_when_ai_content_check_language_empty(mock_validate_token_co
         data.language == "fr"
     ), "langid result should be used when content check does not return a language"
     assert bundler.report["lang"] == "fr"
+
+
+@pytest.mark.parametrize("level, should_serialize", [("INFO", False), ("DEBUG", True)])
+def test_log_notes_only_serializes_at_debug_level(caplog, level, should_serialize):
+    from txt2stix.txt2stix import log_notes
+
+    with caplog.at_level(level), mock.patch("txt2stix.txt2stix.json.dumps") as dumps:
+        log_notes({"results": []}, "Extractions")
+
+    assert dumps.called == should_serialize

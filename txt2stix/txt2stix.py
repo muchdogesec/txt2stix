@@ -338,6 +338,8 @@ def load_env():
 
 
 def log_notes(content, type):
+    if not logging.getLogger().isEnabledFor(logging.DEBUG):
+        return
     logging.debug(f" ========================= {type} ========================= ")
     logging.debug(
         f" ========================= {'+'*len(type)} ========================= "

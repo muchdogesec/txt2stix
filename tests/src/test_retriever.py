@@ -169,3 +169,24 @@ def test_disarm_retrieval_uses_lookup_version(
         _retrieve_stix_objects("ctibutler", knowledge_base, "value")
 
     assert method.call_args.kwargs["disarm_version"] == "1.6"
+
+
+def test_lookup_sets_timeout_for_all_requests(monkeypatch):
+    from txt2stix.retriever import LOOKUP_TIMEOUT
+
+    monkeypatch.setenv("CTIBUTLER_BASE_URL", "https://example.test")
+    retriever = STIXObjectRetriever()
+    response = mock.Mock()
+    response.json.return_value = {
+        "objects": [],
+        "latest": "test-version",
+    }
+    retriever.session.get = mock.Mock(return_value=response)
+
+    assert retriever.get_attack_tactics("enterprise") == {"version": "test-version"}
+    assert retriever.retrieve_object_by_id("T1000", "attack-enterprise")
+    assert retriever.session.get.call_count == 3
+    assert all(
+        call.kwargs["timeout"] == LOOKUP_TIMEOUT
+        for call in retriever.session.get.call_args_list
+    )

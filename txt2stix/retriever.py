@@ -8,6 +8,8 @@ from txt2stix.common import MinorException
 
 dotenv.load_dotenv()
 
+LOOKUP_TIMEOUT = (5, 30)
+
 
 class UnsupportedRemoteExtraction(MinorException):
     pass
@@ -41,7 +43,9 @@ class STIXObjectRetriever:
         )
         version_url = urljoin(self.api_root, f"v1/attack-{matrix}/versions/installed/")
         tactics = self._retrieve_objects(endpoint)
-        retval = dict(version=self.session.get(version_url).json()["latest"])
+        version = self.session.get(version_url, timeout=LOOKUP_TIMEOUT)
+        version.raise_for_status()
+        retval = dict(version=version.json()["latest"])
         for tac in tactics:
             retval[tac["x_mitre_shortname"]] = tac
             retval[tac["external_references"][0]["external_id"]] = tac
@@ -62,7 +66,7 @@ class STIXObjectRetriever:
     
     def retrieve_object_by_id(self, id, type):
         endpoint = urljoin(self.api_root, f"v1/{type}/objects/{id}/")
-        resp = self.session.get(endpoint)
+        resp = self.session.get(endpoint, timeout=LOOKUP_TIMEOUT)
         resp.raise_for_status()
         return [resp.json()]
 
@@ -94,6 +98,7 @@ class STIXObjectRetriever:
             resp = self.session.get(
                 endpoint,
                 params=dict(page=page, page_size=50, **query_params),
+                timeout=LOOKUP_TIMEOUT,
             )
             resp.raise_for_status()
             d = resp.json()
