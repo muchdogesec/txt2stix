@@ -183,7 +183,10 @@ class txt2stixBundler:
     
     def add_extension(self, object):
         _type = object["type"]
-        if self.EXTENSION_MAPPING.get(_type, "") is None:
+        if _type not in self.EXTENSION_MAPPING:
+            return
+        extension = self.EXTENSION_MAPPING[_type]
+        if extension is None:
             if isinstance(object, v21._Observable):
                 url = self.EXTENSION_DEFINITION_BASE_URL + f"/scos/{_type}.json"
             elif isinstance(object, v21._DomainObject):
@@ -193,9 +196,9 @@ class txt2stixBundler:
                     f"Unknown custom object object.type = {_type}, {type(object)=}"
                 )
             logger.info(f'getting extension definition for "{_type}" from `{url}`')
-            self.EXTENSION_MAPPING[_type] = self.load_stix_object_from_url(url)
-            extension = self.EXTENSION_MAPPING[_type]
-            self.add_ref(extension, is_report_object=False)
+            extension = self.load_stix_object_from_url(url)
+            self.EXTENSION_MAPPING[_type] = extension
+        self.add_ref(extension, is_report_object=False)
 
     @staticmethod
     def load_stix_object_from_url(url):

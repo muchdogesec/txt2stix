@@ -8,8 +8,8 @@ from txt2stix.bundler import txt2stixBundler, TLP_LEVEL
 from txt2stix.common import MinorException
 from . import utils
 from dateutil.parser import parse as parse_date
-from stix2 import Identity, MarkingDefinition, Relationship
-from stix2extensions import Weakness, PaymentCard
+from stix2 import ExtensionDefinition, Identity, MarkingDefinition, Relationship
+from stix2extensions import Weakness, PaymentCard, Procedure
 from txt2stix.admiralty import (
     ADMIRALTY_INFORMATION_CREDIBILITY,
     ADMIRALTY_SOURCE_RELIABILITY,
@@ -130,6 +130,29 @@ def test_add_ref(bundler, obj):
     bundler.add_ref(obj)
     assert obj in bundler.bundle.objects
     assert obj.id in bundler.added_objects
+
+
+def test_cached_extension_is_included_in_each_bundle(monkeypatch):
+    definition = ExtensionDefinition(
+        id="extension-definition--3dc9c77a-9790-5cd0-94d5-2337871b886b",
+        created_by_ref=dummy_identity.id,
+        name="Procedure",
+        schema="https://example.test/procedure.json",
+        version="1.0.0",
+        extension_types=["new-sdo"],
+    )
+    load = MagicMock(return_value=definition)
+    monkeypatch.setitem(txt2stixBundler.EXTENSION_MAPPING, "procedure", None)
+    monkeypatch.setattr(txt2stixBundler, "load_stix_object_from_url", load)
+    procedure = Procedure(name="Test procedure")
+
+    for bundle in (utils.dummy_bundler(), utils.dummy_bundler()):
+        bundle.add_ref(procedure)
+        bundle.add_ref(procedure)
+        assert [obj["id"] for obj in bundle.bundle.objects].count(definition.id) == 1
+        assert definition.id not in bundle.report["object_refs"]
+
+    load.assert_called_once()
 
 
 def test_add_indicator(bundler):
