@@ -5,6 +5,7 @@ import httpx
 import pytest
 from llama_index.core.callbacks import CBEventType, EventPayload
 
+from txt2stix.ai_extractor import prompts
 from txt2stix.ai_extractor.openai import OpenAIExtractor
 
 
@@ -51,6 +52,10 @@ def test_logs_one_provider_usage_record_without_content(
     caplog.set_level("INFO", logger="txt2stix.ai_extractor.usage")
     with httpx.Client(transport=httpx.MockTransport(completion)) as client:
         extractor = extractor_class(model=model, api_key="fixture", http_client=client)
+        if model == "gpt-6-luna":
+            assert extractor.content_check_template is prompts.LUNA_CONTENT_CHECKER_WITH_SUMMARY_TEMPL
+        else:
+            assert extractor.content_check_template is prompts.DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL
         response = extractor.llm.complete("fixture document")
         assert response.text == "fixture completion"
         if enabled:

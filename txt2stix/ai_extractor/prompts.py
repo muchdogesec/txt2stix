@@ -159,6 +159,15 @@ _DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA = """
 
 
 
+_LUNA_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA = """<persona>
+    Assess only the supplied article as a threat intelligence analyst. Mark descriptions
+    of actual or credibly suspected cyber incidents, named vulnerabilities, malware, and
+    specific threat activity as true, even if exploitation is unconfirmed. Mark policy
+    announcements, ordinary releases, update regressions and unexplained outages false
+    unless the article gives evidence of a threat. False requires score zero. Preserve
+    uncertainty and distinguish potential impact from confirmed exploitation.
+</persona>""" + _DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA.split("</persona>", 1)[1]
+
 _ATTACK_FLOW_PROMPT_TEMPL_DATA = [
     ('system', """You are a cybersecurity threat intelligence analyst.
 
@@ -310,7 +319,8 @@ Your goal is to tell the story of how the adversary moved through the attack usi
 
 _PROMPT_NAMES = (
     "DEFAULT_EXTRACTION_TEMPL", "DEFAULT_RELATIONSHIP_TEMPL",
-    "DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL", "ATTACK_FLOW_PROMPT_TEMPL",
+    "DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL", "LUNA_CONTENT_CHECKER_WITH_SUMMARY_TEMPL",
+    "ATTACK_FLOW_PROMPT_TEMPL",
 )
 __all__ = ["DEFAULT_SYSTEM_PROMPT", *_PROMPT_NAMES]
 
