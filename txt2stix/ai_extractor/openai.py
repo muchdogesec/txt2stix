@@ -2,6 +2,7 @@
 import logging
 import os
 from txt2stix.ai_extractor.base import BaseAIExtractor
+from .usage import add_usage_logging
 from llama_index.llms.openai import OpenAI
 
 
@@ -23,6 +24,7 @@ class OpenAIExtractor(BaseAIExtractor, provider="openai"):
         else:
             kwargs.setdefault("temperature", float(os.environ.get("TEMPERATURE", 0.0)))
             self.llm = OpenAI(system_prompt=self.system_prompt, timeout=300, **kwargs)
+        add_usage_logging(self.llm, self.provider)
         super().__init__()
 
     def extract_objects(self, input_text, extractors):
