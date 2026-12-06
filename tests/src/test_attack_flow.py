@@ -29,6 +29,43 @@ def test_flow_without_attack_techniques_skips_tactics_lookup(objects):
     get_tactics.assert_not_called()
 
 
+def test_attack_flow_discards_unresolved_model_references(dummy_report, dummy_objects):
+    technique = dummy_objects[0]
+    technique_id = technique["external_references"][0]["external_id"]
+    domain = technique["x_mitre_domains"][0]
+    tactic_name = technique["kill_chain_phases"][0]["phase_name"]
+    tactic_id = "TA9999"
+    tactic = {
+        "id": "x-mitre-tactic--298fe907-7931-4fd2-8131-2814dd493134",
+        "type": "x-mitre-tactic",
+        "external_references": [{"external_id": tactic_id}],
+    }
+    tactics = {domain: {tactic_name: tactic, tactic_id: tactic, "version": "1.0"}}
+    valid = AttackFlowItem(position=0, attack_technique_id=technique_id,
+                           name="Reported observation", description="A technique observed in the report.")
+    unknown = valid.model_copy(update={"position": 1, "attack_technique_id": "T9999"})
+    generated = AttackFlowList(
+        success=True,
+        items=[unknown, valid],
+        tactic_selection=[("T9999", tactic_name), (technique_id, tactic_name), (technique_id, "unresolved")],
+    )
+    bundler = MagicMock(report=dummy_report, summary="Test report")
+    bundler.bundle.objects = [technique]
+    extractor = MagicMock()
+    extractor.extract_attack_flow.return_value = generated
+
+    with patch("txt2stix.attack_flow.get_all_tactics", return_value=tactics):
+        flow, navigator = extract_attack_flow_and_navigator(bundler, "Test report", True, True, extractor)
+
+    assert flow.items == [valid]
+    assert flow.tactic_selection == [(technique_id, tactic_name)]
+    assert [obj["technique_id"] for obj in bundler.flow_objects if obj["type"] == "attack-action"] == [technique_id]
+    assert [row["techniqueID"] for layer in navigator for row in layer["techniques"]] == [technique_id]
+    assert sum(call.args[0]["type"] == "procedure" for call in bundler.add_ref.call_args_list) == 1
+    assert generated.items == [unknown, valid]
+    extractor.extract_attack_flow.assert_called_once()
+
+
 def test_attack_flow_item_accepts_explicit_null_details():
     item = AttackFlowItem.model_validate({
         "position": 0,
