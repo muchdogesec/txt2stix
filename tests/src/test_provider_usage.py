@@ -1,0 +1,67 @@
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from llama_index.core.callbacks import CBEventType, EventPayload
+
+from txt2stix.ai_extractor.openai import OpenAIExtractor
+from txt2stix.ai_extractor.openrouter import OpenRouterExtractor
+
+
+@pytest.mark.parametrize(("extractor_class", "provider", "model"), [
+    (OpenAIExtractor, "openai", "gpt-4o-mini"),
+    (OpenAIExtractor, "openai", "gpt-6-luna"),
+    (OpenRouterExtractor, "openrouter", "openai/gpt-4o-mini"),
+])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_logs_one_provider_usage_record_without_content(
+    extractor_class, provider, model, enabled, monkeypatch, caplog,
+):
+    monkeypatch.setenv("TXT2STIX_LOG_PROVIDER_USAGE", str(enabled).lower())
+
+    def completion(request):
+        assert request.url.path.endswith("/chat/completions")
+        return httpx.Response(
+            200,
+            json={
+                "id": "fixture-response-id",
+                "object": "chat.completion",
+                "created": 1,
+                "model": model,
+                "choices": [{
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "fixture completion"},
+                    "finish_reason": "stop",
+                }],
+                "usage": {
+                    "prompt_tokens": 34,
+                    "completion_tokens": 8,
+                    "total_tokens": 42,
+                    "prompt_tokens_details": {"cached_tokens": 6},
+                },
+            },
+        )
+
+    caplog.set_level("INFO", logger="txt2stix.ai_extractor.usage")
+    with httpx.Client(transport=httpx.MockTransport(completion)) as client:
+        extractor = extractor_class(model=model, api_key="fixture", http_client=client)
+        response = extractor.llm.complete("fixture document")
+        assert response.text == "fixture completion"
+        if enabled:
+            extractor.llm.callback_manager.on_event_end(
+                CBEventType.LLM,
+                payload={EventPayload.RESPONSE: SimpleNamespace(raw=response.raw)},
+            )
+    records = [
+        json.loads(record.message.removeprefix("provider_usage "))
+        for record in caplog.records
+        if record.message.startswith("provider_usage ")
+    ]
+    assert records == ([{
+        "provider": provider,
+        "model": model,
+        "input_tokens": 34,
+        "output_tokens": 8,
+        "cached_input_tokens": 6,
+    }] if enabled else [])
