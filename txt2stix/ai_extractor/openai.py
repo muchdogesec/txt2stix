@@ -1,6 +1,7 @@
    
 import logging
 import os
+from txt2stix.ai_extractor import prompts
 from txt2stix.ai_extractor.base import BaseAIExtractor
 from .usage import add_usage_logging
 from llama_index.llms.openai import OpenAI
@@ -13,6 +14,7 @@ class OpenAIExtractor(BaseAIExtractor, provider="openai"):
 
             kwargs.setdefault("temperature", 1.0)
             kwargs.setdefault("additional_kwargs", {"reasoning_effort": "none"})
+            self.content_check_template = prompts.LUNA_CONTENT_CHECKER_WITH_SUMMARY_TEMPL
             self.llm = OpenAILike(
                 system_prompt=self.system_prompt,
                 api_base=os.environ.get("OPENAI_API_BASE") or "https://api.openai.com/v1",
