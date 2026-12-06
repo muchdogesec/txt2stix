@@ -6,19 +6,24 @@ import pytest
 from llama_index.core.callbacks import CBEventType, EventPayload
 
 from txt2stix.ai_extractor.openai import OpenAIExtractor
-from txt2stix.ai_extractor.openrouter import OpenRouterExtractor
 
 
-@pytest.mark.parametrize(("extractor_class", "provider", "model"), [
-    (OpenAIExtractor, "openai", "gpt-4o-mini"),
-    (OpenAIExtractor, "openai", "gpt-6-luna"),
-    (OpenRouterExtractor, "openrouter", "openai/gpt-4o-mini"),
+@pytest.mark.parametrize(("provider", "model"), [
+    ("openai", "gpt-4o-mini"),
+    ("openai", "gpt-6-luna"),
+    ("openrouter", "openai/gpt-4o-mini"),
 ])
 @pytest.mark.parametrize("enabled", [False, True])
 def test_logs_one_provider_usage_record_without_content(
-    extractor_class, provider, model, enabled, monkeypatch, caplog,
+    provider, model, enabled, monkeypatch, caplog,
 ):
     monkeypatch.setenv("TXT2STIX_LOG_PROVIDER_USAGE", str(enabled).lower())
+    extractor_class = OpenAIExtractor
+    if provider == "openrouter":
+        pytest.importorskip("llama_index.llms.openrouter")
+        from txt2stix.ai_extractor.openrouter import OpenRouterExtractor
+
+        extractor_class = OpenRouterExtractor
 
     def completion(request):
         assert request.url.path.endswith("/chat/completions")
