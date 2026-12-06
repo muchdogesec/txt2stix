@@ -222,6 +222,36 @@ def create_navigator_layer(report, summary, flow: AttackFlowList, techniques, ta
     return retval
 
 
+def validate_flow_references(flow: AttackFlowList, techniques, tactics) -> AttackFlowList:
+    """Keep only model references resolvable against the extracted ATT&CK objects."""
+    selections = []
+    rejected_selections = 0
+    for technique_id, tactic_name in flow.tactic_selection:
+        technique = techniques.get(technique_id)
+        if technique is not None:
+            tactic_id = technique["possible_tactics"].get(tactic_name)
+            if tactic_id in (tactics.get(technique["domain"]) or {}):
+                selections.append((technique_id, tactic_name))
+                continue
+        rejected_selections += 1
+
+    resolved = dict(selections)
+    items = [item for item in flow.items if item.attack_technique_id in resolved]
+    rejected_items = len(flow.items) - len(items)
+    if not rejected_items and not rejected_selections:
+        return flow
+
+    logging.warning(
+        "Ignored unresolved ATT&CK flow references: items=%d tactic_selections=%d",
+        rejected_items, rejected_selections,
+    )
+    return flow.model_copy(update={
+        "items": items,
+        "tactic_selection": selections,
+        "success": flow.success and bool(items),
+    })
+
+
 def extract_attack_flow_and_navigator(
     bundler: txt2stixBundler,
     preprocessed_text,
@@ -245,6 +275,7 @@ def extract_attack_flow_and_navigator(
     logging.debug(f"parsed techniques: {json.dumps(logged_techniques, indent=4)}")
 
     flow = flow or ex.extract_attack_flow(preprocessed_text, techniques)
+    flow = validate_flow_references(flow, techniques, tactics)
     navigator = None
     if ai_create_attack_flow:
         logging.info("creating attack-flow bundle")
