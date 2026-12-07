@@ -1,8 +1,13 @@
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+import pytest
+from pydantic import ValidationError
 
 from txt2stix.ai_extractor.base import BaseAIExtractor
-from txt2stix.ai_extractor.evidence import EvidenceItem, HexReference, ReferenceResults
+from txt2stix.ai_extractor.evidence import (
+    EvidenceItem, HexReference, ReferenceResults, extract_with_source_evidence,
+)
 from txt2stix.ai_extractor.openai import OpenAIExtractor
 
 
@@ -106,3 +111,35 @@ def test_equal_length_literals_keep_the_type_supported_by_context(monkeypatch):
     assert [row["start_index"] for row in rows] == [
         [source.index(url)], [source.index(transaction)], [source.index(digest)],
     ]
+
+
+def test_source_evidence_retries_invalid_schema_once_and_validates_source():
+    extractor = SimpleNamespace(extraction_key="ai_url", name="URL")
+    literal = "https://example.test/reference"
+    with pytest.raises(ValidationError) as invalid:
+        ReferenceResults.model_validate({"extractions": None})
+    result = ReferenceResults(extractions=[
+        EvidenceItem(type="ai_url", original_text=literal),
+        EvidenceItem(type="ai_url", original_text="https://example.test/absent"),
+    ])
+    program = Mock(side_effect=[invalid.value, result])
+    with patch("txt2stix.ai_extractor.evidence.new_completion_program", return_value=program):
+        rows = extract_with_source_evidence(None, f"Reference: {literal}", [extractor])
+
+    assert [row["value"] for row in rows] == [literal]
+    assert program.call_count == 2
+    assert program.call_args_list[0].kwargs["schema_retry_instruction"] == ""
+    assert "matching the schema" in program.call_args_list[1].kwargs["schema_retry_instruction"]
+
+
+def test_source_evidence_surfaces_repeated_validation_or_provider_failure():
+    with pytest.raises(ValidationError) as invalid:
+        ReferenceResults.model_validate({"extractions": None})
+    for error, call_count in ((invalid.value, 2), (TimeoutError(), 1)):
+        program = Mock(side_effect=error)
+        with (
+            patch("txt2stix.ai_extractor.evidence.new_completion_program", return_value=program),
+            pytest.raises(type(error)),
+        ):
+            extract_with_source_evidence(None, "source", [])
+        assert program.call_count == call_count

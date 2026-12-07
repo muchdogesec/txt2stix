@@ -3,7 +3,7 @@
 import re
 
 from llama_index.core import PromptTemplate
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from txt2stix.lookups import find_get_indexes
 
@@ -140,15 +140,27 @@ def extract_with_source_evidence(llm, input_text, extractors):
         "\n<hex_labels>{hex_labels}</hex_labels>\n"
         "Do not extract generic mentions of malware, attack patterns, or mitigations "
         "from general training or policy descriptions. "
+        "{schema_retry_instruction}"
         "\n<taxonomy>\n{extractors}\n</taxonomy>\n"
         "<document>\n{input_file}\n</document>"
     )
     program = new_completion_program(llm, ReferenceResults, prompt, verbose=False)
-    result = program(
-        extractors=fixed_taxonomy_instructions(extractors),
-        input_file=document,
-        hex_labels=", ".join(references),
-    )
+    inputs = {
+        "extractors": fixed_taxonomy_instructions(extractors),
+        "input_file": document,
+        "hex_labels": ", ".join(references),
+    }
+    try:
+        result = program(**inputs, schema_retry_instruction="")
+    except ValidationError:
+        result = program(
+            **inputs,
+            schema_retry_instruction=(
+                "Return only one JSON object matching the schema. "
+                "Include the extractions and hex_refs arrays, using empty arrays when appropriate. "
+                "Omit items without the required string fields. "
+            ),
+        )
     rows = [item for item in result.extractions if item.type not in HEX_LENGTHS]
     if references:
         labels = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, reversed(references))) + r")(?!\w)")
