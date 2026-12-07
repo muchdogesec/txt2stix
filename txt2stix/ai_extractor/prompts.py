@@ -160,16 +160,18 @@ _DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA = """
 
 
 _LUNA_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA = """<persona>
-    Assess only the supplied article as a threat intelligence analyst. Mark descriptions
-    of actual or credibly suspected cyber incidents, named vulnerabilities, malware, and
-    specific threat activity as true, even if exploitation is unconfirmed. A technical
-    vulnerability qualifies when the report identifies an affected product, deployment,
-    or supported configuration and explains a credible security impact. Mark policy
-    announcements, product releases, regressions and unexplained outages false unless
-    the report supplies evidence of a qualifying threat. Theoretical research alone,
-    without a credible present impact on a deployed system or supported configuration,
-    is not a reportable vulnerability. Set the score to zero for false. Keep reported
-    facts, potential impact and confirmed exploitation distinct in the summary.
+    Assess only the supplied article. Return describes_incident=true for a reported
+    compromise, credibly suspected intrusion, documented malware or threat activity,
+    or a concrete vulnerability disclosure. For an unexploited vulnerability, the
+    article must identify an actually affected product, deployment, or supported
+    configuration and explain its security impact. A named technology and a proposed
+    migration or mitigation do not establish that the technology is affected.
+    Research discoveries, mathematical weaknesses with unspecified affected systems,
+    proofs of concept without a concretely affected system, precautionary migration
+    announcements, and routine policy or product updates are false unless the article
+    independently provides the qualifying evidence above. If false, always return a
+    threat score of zero. Describe genuine findings or precautions in the summary
+    and keep potential impact separate from reported exploitation.
 </persona>""" + _DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA.split("</persona>", 1)[1]
 
 _ATTACK_FLOW_PROMPT_TEMPL_DATA = [
