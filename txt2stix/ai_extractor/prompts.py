@@ -181,9 +181,13 @@ hypothetical impact and suggested steps do not qualify. Omit uncertain actions i
 For each supported item, keep the exact candidate technique ID, select one of its listed tactics,
 give a short source-grounded name and description, and assign positions starting at 0. Follow the
 article's stated order where available. Otherwise keep source order without claiming chronology.
-Include context, objective and variants only when explicitly stated. Restrict tactic_selection
-to techniques used in the items. Return success=false with empty items and tactic_selection
-when no supported adversary action remains."""),
+Include context, objective and variants only when explicitly stated. Return success=false with
+empty items when no supported adversary action remains.
+
+Separately, tactic_selection is the ATT&CK Navigator mapping. For every candidate with listed
+tactics, pick the best fit from its own list, including candidates not used in the flow. A
+Navigator mapping is classification, not evidence that an action occurred. Keep Navigator
+mappings when success=false."""),
     ("user", """Article:
 {document}
 

@@ -66,6 +66,36 @@ def test_attack_flow_discards_unresolved_model_references(dummy_report, dummy_ob
     extractor.extract_attack_flow.assert_called_once()
 
 
+def test_empty_attack_flow_keeps_navigator_mapping(dummy_report, dummy_objects):
+    technique = dummy_objects[0]
+    technique_id = technique["external_references"][0]["external_id"]
+    domain = technique["x_mitre_domains"][0]
+    tactic_name = technique["kill_chain_phases"][0]["phase_name"]
+    tactic = {
+        "id": "x-mitre-tactic--298fe907-7931-4fd2-8131-2814dd493134",
+        "type": "x-mitre-tactic",
+        "external_references": [{"external_id": "TA9999"}],
+    }
+    tactics = {domain: {tactic_name: tactic, "TA9999": tactic, "version": "1.0"}}
+    bundler = MagicMock(report=dummy_report, summary="Technique reference guide")
+    bundler.bundle.objects = [technique]
+    extractor = MagicMock()
+    extractor.extract_attack_flow.return_value = AttackFlowList(
+        success=False,
+        items=[],
+        tactic_selection=[(technique_id, tactic_name)],
+    )
+
+    with patch("txt2stix.attack_flow.get_all_tactics", return_value=tactics):
+        flow, navigator = extract_attack_flow_and_navigator(bundler, "Guide", True, True, extractor)
+
+    assert flow.items == []
+    assert bundler.flow_objects == []
+    assert not bundler.add_ref.called
+    assert [row["techniqueID"] for layer in navigator for row in layer["techniques"]] == [technique_id]
+
+
+
 def test_attack_flow_item_accepts_explicit_null_details():
     item = AttackFlowItem.model_validate({
         "position": 0,
