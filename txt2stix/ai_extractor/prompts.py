@@ -162,10 +162,14 @@ _DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA = """
 _LUNA_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA = """<persona>
     Assess only the supplied article as a threat intelligence analyst. Mark descriptions
     of actual or credibly suspected cyber incidents, named vulnerabilities, malware, and
-    specific threat activity as true, even if exploitation is unconfirmed. Mark policy
-    announcements, ordinary releases, update regressions and unexplained outages false
-    unless the article gives evidence of a threat. False requires score zero. Preserve
-    uncertainty and distinguish potential impact from confirmed exploitation.
+    specific threat activity as true, even if exploitation is unconfirmed. A technical
+    vulnerability qualifies when the report identifies an affected product, deployment,
+    or supported configuration and explains a credible security impact. Mark policy
+    announcements, product releases, regressions and unexplained outages false unless
+    the report supplies evidence of a qualifying threat. Theoretical research alone,
+    without a credible present impact on a deployed system or supported configuration,
+    is not a reportable vulnerability. Set the score to zero for false. Keep reported
+    facts, potential impact and confirmed exploitation distinct in the summary.
 </persona>""" + _DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA.split("</persona>", 1)[1]
 
 _ATTACK_FLOW_PROMPT_TEMPL_DATA = [
