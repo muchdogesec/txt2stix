@@ -66,6 +66,49 @@ def test_attack_flow_discards_unresolved_model_references(dummy_report, dummy_ob
     extractor.extract_attack_flow.assert_called_once()
 
 
+@pytest.mark.parametrize("second_name", ["Second observation", "First observation"])
+def test_repeated_technique_has_distinct_actions_and_procedure_links(
+    dummy_report, dummy_objects, second_name,
+):
+    technique = dummy_objects[0]
+    technique_id = technique["external_references"][0]["external_id"]
+    domain = technique["x_mitre_domains"][0]
+    tactic_name = technique["kill_chain_phases"][0]["phase_name"]
+    tactic_id = "TA9999"
+    tactic = {
+        "id": "x-mitre-tactic--298fe907-7931-4fd2-8131-2814dd493134",
+        "type": "x-mitre-tactic",
+        "external_references": [{"external_id": tactic_id}],
+    }
+    tactics = {domain: {tactic_name: tactic, tactic_id: tactic, "version": "1.0"}}
+    techniques = get_techniques_from_extracted_objects([technique], tactics)
+    flow = AttackFlowList(success=True, tactic_selection=[(technique_id, tactic_name)], items=[
+        AttackFlowItem(position=0, attack_technique_id=technique_id,
+                       name="First observation", description="First reported occurrence."),
+        AttackFlowItem(position=1, attack_technique_id=technique_id,
+                       name=second_name, description="Second reported occurrence."),
+    ])
+
+    graph = parse_flow(dummy_report, flow, techniques, tactics)
+    actions = [obj for obj in graph if obj["type"] == "attack-action"]
+    assert len(actions) == 2
+    first, second = actions
+    assert first["id"] != second["id"]
+    assert first["effect_refs"] == [second["id"]]
+    assert not second["effect_refs"]
+    assert [obj["id"] for obj in parse_flow(dummy_report, flow, techniques, tactics)] == [
+        obj["id"] for obj in graph
+    ]
+
+    objects = make_procedures_from_flow(flow, dummy_report, techniques, graph)
+    procedures = [obj for obj in objects if obj["type"] == "procedure"]
+    assert len({procedure["id"] for procedure in procedures}) == len(actions)
+    assert {
+        rel["source_ref"]: rel["target_ref"] for rel in objects
+        if rel["type"] == "relationship" and rel["target_ref"].startswith("attack-action--")
+    } == {procedure["id"]: action["id"] for procedure, action in zip(procedures, actions)}
+
+
 def test_empty_attack_flow_keeps_navigator_mapping(dummy_report, dummy_objects):
     technique = dummy_objects[0]
     technique_id = technique["external_references"][0]["external_id"]

@@ -2,6 +2,7 @@ import json
 import logging
 import typing
 import uuid
+from collections import Counter, defaultdict, deque
 from stix2 import Relationship
 from txt2stix import txt2stixBundler
 
@@ -28,7 +29,8 @@ def parse_domain_flow(report, flow: AttackFlowList, techniques, tactics, domain)
     flow_objects = []
     flow_obj = None
     last_action = None
-    for i, item in enumerate(flow.items):
+    occurrences = Counter()
+    for item in flow.items:
         try:
             technique = techniques[item.attack_technique_id]
             if technique["domain"] != domain:
@@ -39,9 +41,11 @@ def parse_domain_flow(report, flow: AttackFlowList, techniques, tactics, domain)
             technique_obj = technique["stix_obj"]
 
             tactic_obj = tactics[technique["domain"]][tactic_id]
+            occurrence = occurrences[item.attack_technique_id]
+            occurrences[item.attack_technique_id] += 1
             action_obj = AttackAction(
                 **{
-                    "id": flow_id(report["id"], item.attack_technique_id, tactic_id),
+                    "id": flow_id(report["id"], item.attack_technique_id, tactic_id, occurrence),
                     "effect_refs": [f"attack-action--{str(uuid.uuid4())}"],
                     "technique_id": item.attack_technique_id,
                     "technique_ref": technique_obj["id"],
@@ -112,13 +116,11 @@ def parse_domain_flow(report, flow: AttackFlowList, techniques, tactics, domain)
     return flow_objects
 
 
-def flow_id(report_id, technique_id, tactic_id):
-    return "attack-action--" + str(
-        uuid.uuid5(
-            uuid.UUID(report_id.split("--")[-1]),
-            f"{report_id}+{technique_id}+{tactic_id}",
-        )
-    )
+def flow_id(report_id, technique_id, tactic_id, occurrence=0):
+    name = f"{report_id}+{technique_id}+{tactic_id}"
+    if occurrence:
+        name += f"+{occurrence}"
+    return "attack-action--" + str(uuid.uuid5(uuid.UUID(report_id.split("--")[-1]), name))
 
 
 def get_all_tactics():
@@ -305,14 +307,17 @@ def make_procedures_from_flow(
         List of Procedure STIX objects
     """
     retval = []
-    flow_objects_by_technique_id = {
-        obj["technique_id"]: obj
-        for obj in flow_objects
-        if obj["type"] == "attack-action"
-    }
+    actions_by_technique = defaultdict(deque)
+    for obj in flow_objects:
+        if obj["type"] == "attack-action":
+            actions_by_technique[obj["technique_id"]].append(obj)
+    procedure_names = Counter()
     for item in flow.items:
-        # Generate deterministic ID based on technique, name, and report (if provided)
+        occurrence = procedure_names[item.name]
+        procedure_names[item.name] += 1
         id_base = f"{report['id']}+{item.name}"
+        if occurrence:
+            id_base = f"procedure-occurrence+{report['id']}+{occurrence}+{item.name}"
         procedure_id = f"procedure--{str(uuid.uuid5(UUID_NAMESPACE, id_base))}"
         technique = techniques[item.attack_technique_id]["stix_obj"]
         # Create Procedure object
@@ -358,8 +363,9 @@ def make_procedures_from_flow(
             )
         )
 
-        flow_obj = flow_objects_by_technique_id.get(item.attack_technique_id)
-        if flow_obj:
+        actions = actions_by_technique.get(item.attack_technique_id)
+        if actions:
+            flow_obj = actions.popleft()
             retval.append(
                 Relationship(
                     type="relationship",
