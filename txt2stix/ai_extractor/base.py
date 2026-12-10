@@ -88,7 +88,14 @@ class BaseAIExtractor():
         return self._get_attack_flow_program()(document=input_text, extracted_techniques=extracted_techniques)
 
     def extract_relationships(self, input_text, extractions, relationship_types: list[str]) -> RelationshipList:
-        return self._get_relationship_program()(relationship_types=relationship_types, input_file=input_text, extractions=extractions)
+        result = self._get_relationship_program()(
+            relationship_types=relationship_types, input_file=input_text, extractions=extractions,
+        )
+        result.relationships = [
+            relationship for relationship in result.relationships
+            if relationship.source_ref != relationship.target_ref
+        ]
+        return result
 
     def extract_objects(self, input_text: str, extractors) -> ExtractionList:
         from .utils import get_extractors_str

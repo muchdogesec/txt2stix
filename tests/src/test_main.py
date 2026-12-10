@@ -675,6 +675,25 @@ def test_extract_relationships():
     assert extract_relationships(text, all_extracts, mock_ai_session) is None
 
 
+def test_relationship_provider_filters_self_references_before_serialization():
+    from txt2stix.ai_extractor.base import BaseAIExtractor
+    from txt2stix.ai_extractor.data_models import RelationshipList
+
+    result = RelationshipList.model_validate({
+        "success": True,
+        "relationships": [
+            {"source_ref": "ex-1", "target_ref": "ex-1", "relationship_type": "uses"},
+            {"source_ref": "ex-1", "target_ref": "ex-2", "relationship_type": "uses"},
+        ],
+    })
+    with patch.object(BaseAIExtractor, "_get_relationship_program", return_value=lambda **_: result):
+        filtered = BaseAIExtractor().extract_relationships("body", [], ["uses"])
+    assert filtered.model_dump() == {
+        "success": True,
+        "relationships": [{"source_ref": "ex-1", "target_ref": "ex-2", "relationship_type": "uses"}],
+    }
+
+
 def test_validate_token_count():
     """Test validate_token_count raises FatalException when limit exceeded."""
 
