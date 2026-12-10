@@ -56,3 +56,28 @@ def test_sha2_hash_boundaries(bits, digits):
 
     assert match["value"] == digest
     assert match["start_index"] == [0, len(digest) + len(" next "), len(text) - len(digest)]
+
+
+def test_wrapped_cve_ids_preserve_original_spans():
+    from txt2stix.pattern.extractors.others.cve_extractor import CVEExtractor
+
+    text = "CVE-\n2026-\n  12345 description\nCVE-2026-\r\n12346\nCVE-2026-\n\n12347"
+    rows = CVEExtractor.extract_extraction_from_text(text)
+
+    assert [row["value"] for row in rows] == ["CVE-2026-12345", "CVE-2026-12346"]
+    for row in rows:
+        offset = row["start_index"]
+        evidence = row["original_text"]
+        assert text[offset:offset + len(evidence)] == evidence
+
+
+def test_wrapped_cve_merges_occurrences_without_changing_offsets():
+    literal = "CVE-2026-12345"
+    wrapped = "CVE-2026-\r\n12345"
+    text = f"{literal}\n{wrapped}"
+
+    [row] = pattern.extract_all([all_extractors["pattern_cve_id"]], text)
+
+    assert row["value"] == literal
+    assert row["start_index"] == [0, len(literal) + 1]
+    assert "original_text" not in row

@@ -46,17 +46,25 @@ def extract_all(extractors :list[Extractor], input_text, ignore_extraction_bound
         extracts = extractor.pattern_extractor().extract_extraction_from_text(input_text)
         pattern_extracts.extend(extracts)
 
-    pattern_extracts.sort(key=lambda ex: (ex['start_index'], len(ex['value'])))
+    pattern_extracts.sort(key=lambda ex: (ex['start_index'], len(ex.get("original_text", ex["value"]))))
     retval = {}
     end = 0
     for raw_extract in pattern_extracts:
         start_index = raw_extract['start_index']
         key = (raw_extract['type'], raw_extract['value'])
         if ignore_extraction_boundary or start_index >= end:
-            extraction = retval.setdefault(key, {**raw_extract, "start_index":[start_index]})
+            source_text = raw_extract.get("original_text", raw_extract["value"])
+            extraction = retval.get(key)
+            if extraction is None:
+                extraction = {
+                    field: value for field, value in raw_extract.items()
+                    if field != "original_text"
+                }
+                extraction["start_index"] = []
+                retval[key] = extraction
             if start_index not in extraction['start_index']:
                 extraction['start_index'].append(start_index)
-            end = start_index + len(raw_extract['value'])
+            end = start_index + len(source_text)
     return list(retval.values())
 
 
