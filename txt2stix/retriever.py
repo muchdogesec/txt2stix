@@ -1,4 +1,5 @@
 import logging
+import re
 from urllib.parse import urljoin
 import dotenv, os
 import stix2
@@ -9,6 +10,8 @@ from txt2stix.common import MinorException
 dotenv.load_dotenv()
 
 LOOKUP_TIMEOUT = (5, 30)
+CVE_LOOKUP_BATCH_SIZE = 50
+MIN_CVES_FOR_PREFETCH = 8
 
 
 class UnsupportedRemoteExtraction(MinorException):
@@ -69,6 +72,27 @@ class STIXObjectRetriever:
         resp = self.session.get(endpoint, timeout=LOOKUP_TIMEOUT)
         resp.raise_for_status()
         return [resp.json()]
+
+    def get_cve_objects(self, identifiers):
+        """Resolve unversioned CVEs in a bounded page keyed by canonical name."""
+        endpoint = urljoin(self.api_root, "v1/cve/objects/")
+        expected = set(identifiers)
+        response = self.session.get(
+            endpoint,
+            params={"cve_id": ",".join(identifiers), "page_size": len(identifiers)},
+            timeout=LOOKUP_TIMEOUT,
+        )
+        response.raise_for_status()
+        page = response.json()
+        objects = {}
+        for obj in page["objects"]:
+            name = obj["name"]
+            if name not in expected or name in objects or obj["type"] != "vulnerability":
+                raise ValueError("Vulmatch returned an unexpected vulnerability")
+            objects[name] = obj
+        if page["total_results_count"] != len(objects):
+            raise ValueError("Vulmatch returned an incomplete vulnerability page")
+        return objects
 
     def get_location_objects(self, id):
         return self._retrieve_objects(
@@ -209,3 +233,24 @@ def retrieve_stix_objects(stix_mapping: str, filter_value, host=None):
         return objects
     except UnsupportedRemoteExtraction:
         return None
+
+
+def prefetch_cve_objects(values):
+    """Return successful lookups only; unresolved values use individual lookups."""
+    identifiers = list(dict.fromkeys(
+        value for value in values
+        if isinstance(value, str) and re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", value)
+    ))
+    objects = {}
+    if len(identifiers) < MIN_CVES_FOR_PREFETCH:
+        return objects
+
+    try:
+        retriever = STIXObjectRetriever("vulmatch")
+        with retriever.session:
+            for start in range(0, len(identifiers), CVE_LOOKUP_BATCH_SIZE):
+                batch = identifiers[start:start + CVE_LOOKUP_BATCH_SIZE]
+                objects.update(retriever.get_cve_objects(batch))
+    except (requests.RequestException, KeyError, TypeError, ValueError):
+        logging.getLogger(__name__).warning("Vulmatch CVE prefetch failed; using individual lookups for unresolved records")
+    return objects
