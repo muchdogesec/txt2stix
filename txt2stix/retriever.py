@@ -18,6 +18,10 @@ class UnsupportedRemoteExtraction(MinorException):
     pass
 
 
+class VulmatchBatchError(RuntimeError):
+    """Stop bundle generation when a catalog lookup cannot be completed."""
+
+
 class STIXObjectRetriever:
     def __init__(self, host="ctibutler") -> None:
         if host == "ctibutler":
@@ -236,7 +240,7 @@ def retrieve_stix_objects(stix_mapping: str, filter_value, host=None):
 
 
 def prefetch_cve_objects(values):
-    """Return successful lookups only; unresolved values use individual lookups."""
+    """Return checked CVEs, with None for identifiers absent from a complete page."""
     identifiers = list(dict.fromkeys(
         value for value in values
         if isinstance(value, str) and re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", value)
@@ -250,7 +254,8 @@ def prefetch_cve_objects(values):
         with retriever.session:
             for start in range(0, len(identifiers), CVE_LOOKUP_BATCH_SIZE):
                 batch = identifiers[start:start + CVE_LOOKUP_BATCH_SIZE]
-                objects.update(retriever.get_cve_objects(batch))
-    except (requests.RequestException, KeyError, TypeError, ValueError):
-        logging.getLogger(__name__).warning("Vulmatch CVE prefetch failed; using individual lookups for unresolved records")
+                resolved = retriever.get_cve_objects(batch)
+                objects.update({identifier: resolved.get(identifier) for identifier in batch})
+    except (requests.RequestException, KeyError, TypeError, ValueError) as error:
+        raise VulmatchBatchError("Vulmatch catalog lookup failed") from error
     return objects

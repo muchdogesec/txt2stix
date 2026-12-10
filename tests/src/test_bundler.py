@@ -807,7 +807,7 @@ def test_to_json__with_object_refs(bundler):
     assert report["object_refs"] == ["ipv4-addr--0a4dd580-16b8-482c-93bd-8f5f004f8082"]
 
 
-def test_prefetched_cve_bundle_uses_individual_lookup_for_missing_value(bundler):
+def test_prefetched_cve_bundle_records_missing_value_without_refetch(bundler):
     from txt2stix import get_all_extractors
 
     names = [f"CVE-2026-{number:04}" for number in range(1000, 1008)]
@@ -823,9 +823,26 @@ def test_prefetched_cve_bundle_uses_individual_lookup_for_missing_value(bundler)
         for name in names
     ]
     with patch("txt2stix.bundler.prefetch_cve_objects",
-               return_value={name: objects[name] for name in names[:-1]}), patch(
-                   "txt2stix.indicator.retrieve_stix_objects", return_value=[objects[names[-1]]]
+               return_value={**{name: objects[name] for name in names[:-1]}, names[-1]: None}), patch(
+                   "txt2stix.indicator.retrieve_stix_objects"
                ) as lookup:
         bundler.process_observables(extractions)
-    lookup.assert_called_once_with("vulmatch-cve-id", names[-1])
-    assert set(bundler.report["object_refs"]) >= {obj["id"] for obj in objects.values()}
+    lookup.assert_not_called()
+    assert set(bundler.report["object_refs"]) >= {objects[name]["id"] for name in names[:-1]}
+    assert objects[names[-1]]["id"] not in bundler.report["object_refs"]
+    assert "could not find" in extractions[-1]["error"]
+
+
+def test_vulmatch_batch_timeout_reaches_the_bundle_caller(bundler, monkeypatch):
+    from requests.exceptions import Timeout
+    from txt2stix.retriever import VulmatchBatchError
+    from txt2stix.txt2stix import process_extracts
+
+    monkeypatch.setenv("VULMATCH_BASE_URL", "https://lookup.invalid")
+    rows = [dict(type="pattern_cve_id", stix_mapping="vulmatch-cve-id",
+                 value=f"CVE-2026-{n:04}") for n in range(1000, 1100)]
+    with patch("txt2stix.retriever.requests.Session.get", side_effect=Timeout) as get:
+        with pytest.raises(VulmatchBatchError):
+            process_extracts(bundler, {"pattern": rows})
+    assert get.call_count == 1
+    assert not any("error" in row for row in rows)
