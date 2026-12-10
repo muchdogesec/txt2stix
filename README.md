@@ -175,10 +175,6 @@ If you would like to understand how txt2stix works in more detail, please refer 
 
 This documentation is paticularly helpful to read for those of you wanting to add your own custom extractions.
 
-## Support
-
-[Minimal support provided via the dogesec community](https://community.dogesec.com/).
-
 ## License
 
 [Apache 2.0](/LICENSE).
