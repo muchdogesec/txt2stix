@@ -297,8 +297,12 @@ class txt2stixBundler:
         return indicator
 
     def add_ai_relationship(self, gpt_out):
+        if gpt_out["source_ref"] == gpt_out["target_ref"]:
+            return
         for source_ref in self.id_map.get(gpt_out["source_ref"], []):
             for target_ref in self.id_map.get(gpt_out["target_ref"], []):
+                if source_ref == target_ref:
+                    continue
                 self.add_standard_relationship(
                     source_ref,
                     target_ref,

@@ -340,6 +340,23 @@ def test_add_ai_relationship(bundler):
         )
 
 
+def test_add_ai_relationship_skips_self_edges_and_retains_distinct_targets(bundler):
+    observable = "phone-number--8764871f-6521-4401-bbf2-a17538435f49"
+    indicator = "indicator--401855b2-bd7a-444f-95b1-723efbdba33b"
+    bundler.id_map["source"] = [observable, indicator]
+    bundler.id_map["alias"] = [observable]
+
+    with patch.object(bundler, "add_standard_relationship") as add_relationship:
+        bundler.add_ai_relationship(
+            dict(source_ref="source", target_ref="source", relationship_type="related-to")
+        )
+        add_relationship.assert_not_called()
+        bundler.add_ai_relationship(
+            dict(source_ref="source", target_ref="alias", relationship_type="related-to")
+        )
+    add_relationship.assert_called_once_with(indicator, observable, "related-to")
+
+
 def test_add_summary(bundler):
     summary = "This is a summary"
     bundler.add_summary(summary, "some-random-ai-provider")
