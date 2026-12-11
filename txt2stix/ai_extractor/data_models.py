@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 class Extraction(BaseModel):
     type : str = Field(description="is the extraction_key value shown in the list printed earlier in this prompt")
@@ -16,6 +16,19 @@ class Relationship(BaseModel):
 class ExtractionList(BaseModel):
     extractions: list[Extraction] = Field(default_factory=list)
     success: bool
+
+    @field_validator("extractions", mode="before")
+    @classmethod
+    def fill_missing_ids(cls, rows):
+        if not isinstance(rows, list):
+            return rows
+        # The bundle pipeline assigns canonical IDs before creating relationships.
+        # A provider omitting a temporary row identifier need not discard valid evidence.
+        return [
+            {"id": f"ai-{position}", **row}
+            if isinstance(row, dict) and "id" not in row else row
+            for position, row in enumerate(rows, start=1)
+        ]
 
 class RelationshipList(BaseModel):
     relationships: list[Relationship] = Field(default_factory=list)
