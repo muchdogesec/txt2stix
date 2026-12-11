@@ -332,9 +332,10 @@ generic_cve_id:
     - 'CVE-2024-1135'
     - 'CVE-2024-34508'
     - 'CVE-2023-36665'
+    - 'CVE-2014-100001'
   test_negative_examples:
     - 'CVE-19999-0000' # too many digits in first part
-    - 'CVE-2022-000012' # too many digits in second part
+    - 'CVE-2022-000012' # noncanonical left padding
 
 generic_cpe_uri:
   test_positive_examples:
