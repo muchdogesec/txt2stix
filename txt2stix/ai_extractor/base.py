@@ -83,7 +83,12 @@ class BaseAIExtractor():
         extracted_techniques = []
         for t in techniques.values():
             extracted_techniques.append(
-                dict(id=t['id'], name=t['name'], possible_tactics=list(t['possible_tactics'].keys()))
+                dict(
+                    id=t["id"],
+                    name=t["name"],
+                    possible_tactics=list(t["possible_tactics"]),
+                    platforms=t.get("platforms", []),
+                )
             )
         return self._get_attack_flow_program()(document=input_text, extracted_techniques=extracted_techniques)
 

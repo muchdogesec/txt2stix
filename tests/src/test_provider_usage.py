@@ -1,5 +1,6 @@
 import json
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -83,3 +84,30 @@ def test_logs_one_provider_usage_record_without_content(
     }]
     assert records == (expected if enabled else [])
     assert captured == (expected if collect else [])
+
+def test_attack_flow_inputs_include_platforms_without_requiring_metadata(monkeypatch):
+    extractor = OpenAIExtractor(model="gpt-6-luna", api_key="fixture")
+    program = Mock()
+    monkeypatch.setattr(extractor, "_get_attack_flow_program", lambda: program)
+
+    result = extractor.extract_attack_flow("report", {
+        "T1556.004": {
+            "id": "T1556.004",
+            "name": "Network Device Authentication",
+            "possible_tactics": {"credential-access": "TA0006"},
+            "platforms": ["Network Devices"],
+        },
+        "T1195.002": {
+            "id": "T1195.002",
+            "name": "Compromise Software Supply Chain",
+            "possible_tactics": {"initial-access": "TA0001"},
+        },
+    })
+
+    assert result is program.return_value
+    program.assert_called_once_with(document="report", extracted_techniques=[
+        {"id": "T1556.004", "name": "Network Device Authentication",
+         "possible_tactics": ["credential-access"], "platforms": ["Network Devices"]},
+        {"id": "T1195.002", "name": "Compromise Software Supply Chain",
+         "possible_tactics": ["initial-access"], "platforms": []},
+    ])

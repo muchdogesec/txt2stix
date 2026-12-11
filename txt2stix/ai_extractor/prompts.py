@@ -183,6 +183,10 @@ Create a flow only for a specific incident or campaign described in the article.
 only when the article attributes the action to the adversary in that event. Clearly attributed
 reporting qualifies. Product capabilities, buying advice, mitigation guidance, generic examples,
 hypothetical impact and suggested steps do not qualify. Omit uncertain actions instead of guessing.
+When the article identifies the system affected by the action, omit a technique
+whose listed platforms are incompatible with that system. A network protocol
+such as SSH does not by itself make its host a network device. An empty
+platform list does not establish compatibility or incompatibility.
 
 A trend report, statistical roundup or advisory may discuss unrelated events. Do not combine
 their actions into one flow. If the article documents a particular incident or campaign with a
