@@ -461,7 +461,7 @@ pattern_cve_id:
   type: pattern
   dogesec_web: true
   name: 'CVE'
-  description: 'Will create a vulnerability object. CVEs IDs always take the format; `CVE-YYYY-NNNNN` (e.g. `CVE-2022-29098`) or `CVE-YYYY-NNNN` (e.g. `CVE-1999-0007`).'
+  description: 'Creates a vulnerability object for a CVE identifier with a four-digit year and a sequence of four or more digits.'
   notes: 'RECOMMENDED FOR BETTER ACCURACY: Use ai_cve_id'
   created: 2020-01-01
   modified:  2020-01-01

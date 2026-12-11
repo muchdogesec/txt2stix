@@ -58,6 +58,26 @@ def test_sha2_hash_boundaries(bits, digits):
     assert match["start_index"] == [0, len(digest) + len(" next "), len(text) - len(digest)]
 
 
+def test_pattern_cve_variable_length_and_source_offsets():
+    extractor = all_extractors["pattern_cve_id"]
+    first = "CVE-2026-0123"
+    long_id = "CVE-2026-1234567"
+    mixed_case = "cVe-2026-1234567"
+    five_digits = "CVE-2026-12345"
+    text = (
+        f"{first} ({long_id}), {mixed_case}. {five_digits}; "
+        f"CVE-2026-123 CVE-2026-012345 CVE-٢٠٢٦-١٢٣٤ x{first}."
+    )
+
+    extracted = {item["value"]: item["start_index"] for item in pattern.extract_all([extractor], text)}
+
+    assert extracted == {
+        first: [0],
+        long_id: [text.index(long_id), text.index(mixed_case)],
+        five_digits: [text.index(f"{five_digits};")],
+    }
+
+
 def test_wrapped_cve_ids_preserve_original_spans():
     from txt2stix.pattern.extractors.others.cve_extractor import CVEExtractor
 
@@ -81,3 +101,13 @@ def test_wrapped_cve_merges_occurrences_without_changing_offsets():
     assert row["value"] == literal
     assert row["start_index"] == [0, len(literal) + 1]
     assert "original_text" not in row
+
+
+def test_wrapped_cve_respects_variable_length_and_ascii_rules():
+    from txt2stix.pattern.extractors.others.cve_extractor import CVEExtractor
+
+    literal = "CVE-2026-765432"
+    text = "Entry cVe-2026-  \r\n  765432\nCVE-\n2026-0001\nCVE-2026-\n00001\nCVE-2026-\n１２３４"
+    rows = CVEExtractor.extract_extraction_from_text(text)
+    assert [row["value"] for row in rows] == [literal, "CVE-2026-0001"]
+    assert [row["start_index"] for row in rows] == [len("Entry "), text.index("CVE-\n")]
