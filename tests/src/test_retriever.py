@@ -190,3 +190,35 @@ def test_lookup_sets_timeout_for_all_requests(monkeypatch):
         call.kwargs["timeout"] == LOOKUP_TIMEOUT
         for call in retriever.session.get.call_args_list
     )
+
+
+def test_prefetch_aborts_on_malformed_page(monkeypatch):
+    from txt2stix.retriever import VulmatchBatchError, prefetch_cve_objects
+
+    monkeypatch.setenv("VULMATCH_BASE_URL", "https://lookup.invalid")
+    monkeypatch.setenv("VULMATCH_API_KEY", "test")
+    ids = [f"CVE-2026-{number:04}" for number in range(1000, 1051)]
+    response = mock.Mock()
+    response.json.return_value = {
+        "objects": [{"name": item, "type": "vulnerability"} for item in ids[:49]],
+        "total_results_count": 49,
+    }
+    malformed = mock.Mock()
+    malformed.json.return_value = {
+        "objects": [{"name": ids[-1], "type": "identity"}],
+        "total_results_count": 1,
+    }
+    with mock.patch("txt2stix.retriever.requests.Session.get",
+                    side_effect=[response, malformed]) as get:
+        with pytest.raises(VulmatchBatchError):
+            prefetch_cve_objects([*ids, ids[0], "bad,id"])
+    assert [c.kwargs["params"]["page_size"] for c in get.call_args_list] == [50, 1]
+    assert all(c.kwargs["timeout"] == (5, 30) for c in get.call_args_list)
+
+
+def test_prefetch_does_not_query_for_small_groups():
+    from txt2stix.retriever import prefetch_cve_objects
+
+    with mock.patch("txt2stix.retriever.requests.Session.get") as get:
+        assert prefetch_cve_objects(["CVE-2026-12345"] * 20) == {}
+    get.assert_not_called()

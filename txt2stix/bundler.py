@@ -25,6 +25,7 @@ from datetime import UTC, datetime as dt
 import uuid
 import json
 from .indicator import build_observables
+from .retriever import prefetch_cve_objects
 from .tlp_levels import TLP_LEVEL, TLP_2_0_EXTENSION_DEFINITION
 from .admiralty import (
     ADMIRALTY_INFORMATION_CREDIBILITY,
@@ -134,6 +135,7 @@ class txt2stixBundler:
             + external_references,
             confidence=confidence,
         )
+        self.prefetched_cve_objects = {}
         self.added_objects = set()
         self.set_defaults()
 
@@ -367,6 +369,13 @@ class txt2stixBundler:
         return serialize(self.bundle, indent=4)
 
     def process_observables(self, extractions, add_standard_relationship=False):
+        extractions = list(extractions)
+        self.prefetched_cve_objects.update(prefetch_cve_objects(
+            ex["value"] for ex in extractions
+            if isinstance(ex, dict) and ex.get("stix_mapping") == "vulmatch-cve-id"
+            and isinstance(ex.get("value"), str)
+            and ex["value"] not in self.prefetched_cve_objects
+        ))
         for ex in extractions:
             try:
                 ex["id"] = ex.get("id", f"ex_{self.observables_processed}")
