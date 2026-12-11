@@ -172,7 +172,22 @@ _LUNA_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA = """<persona>
     independently provides the qualifying evidence above. If false, always return a
     threat score of zero. Describe genuine findings or precautions in the summary
     and keep potential impact separate from reported exploitation.
-</persona>""" + _DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA.split("</persona>", 1)[1]
+</persona>
+<article_evidence>
+    Identify the central news or finding of the article before classifying it.
+    For a product launch, trust-policy change, certificate revocation plan, or
+    security program announcement, classify false if incident details merely
+    explain the need for the product or policy. Named CVEs, breach figures,
+    actors, and earlier abuse in that background do not change this answer.
+    For a mixed article, classify true if the article independently reports
+    findings about a specific compromise, threat campaign, or concrete flaw,
+    rather than only quoting background or describing what could happen.
+    A retrospective investigation, incident disclosure, or enforcement report
+    focused on a specific breach remains true. A concrete vulnerability
+    disclosure can be true without a CVE number or evidence of exploitation.
+    When false, set threat_score to zero.
+</article_evidence>
+""" + _DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL_DATA.split("</persona>", 1)[1]
 
 _ATTACK_FLOW_PROMPT_TEMPL_DATA = [
     ("system", """You annotate documented adversary behavior for defensive threat intelligence.
