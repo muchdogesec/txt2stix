@@ -76,3 +76,38 @@ def test_pattern_cve_variable_length_and_source_offsets():
         long_id: [text.index(long_id), text.index(mixed_case)],
         five_digits: [text.index(f"{five_digits};")],
     }
+
+
+def test_wrapped_cve_ids_preserve_original_spans():
+    from txt2stix.pattern.extractors.others.cve_extractor import CVEExtractor
+
+    text = "CVE-\n2026-\n  12345 description\nCVE-2026-\r\n12346\nCVE-2026-\n\n12347"
+    rows = CVEExtractor.extract_extraction_from_text(text)
+
+    assert [row["value"] for row in rows] == ["CVE-2026-12345", "CVE-2026-12346"]
+    for row in rows:
+        offset = row["start_index"]
+        evidence = row["original_text"]
+        assert text[offset:offset + len(evidence)] == evidence
+
+
+def test_wrapped_cve_merges_occurrences_without_changing_offsets():
+    literal = "CVE-2026-12345"
+    wrapped = "CVE-2026-\r\n12345"
+    text = f"{literal}\n{wrapped}"
+
+    [row] = pattern.extract_all([all_extractors["pattern_cve_id"]], text)
+
+    assert row["value"] == literal
+    assert row["start_index"] == [0, len(literal) + 1]
+    assert "original_text" not in row
+
+
+def test_wrapped_cve_respects_variable_length_and_ascii_rules():
+    from txt2stix.pattern.extractors.others.cve_extractor import CVEExtractor
+
+    literal = "CVE-2026-765432"
+    text = "Entry cVe-2026-  \r\n  765432\nCVE-\n2026-0001\nCVE-2026-\n00001\nCVE-2026-\n１２３４"
+    rows = CVEExtractor.extract_extraction_from_text(text)
+    assert [row["value"] for row in rows] == [literal, "CVE-2026-0001"]
+    assert [row["start_index"] for row in rows] == [len("Entry "), text.index("CVE-\n")]
