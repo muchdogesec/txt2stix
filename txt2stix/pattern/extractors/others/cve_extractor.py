@@ -2,13 +2,14 @@ from ..base_extractor import BaseExtractor
 
 
 class CVEExtractor(BaseExtractor):
-    """
-    A class for extracting Common Vulnerabilities and Exposures (CVE) identifiers from text using a regular expression.
-
-    Attributes:
-        name (str): The name of the extractor, set to "cve".
-        extraction_regex (str): The regular expression pattern used for extracting CVE identifiers from the text.
-    """
+    """Extract CVE identifiers with four or more sequence digits."""
 
     name = "pattern_cve_id"
-    extraction_regex = r'\bCVE-\d{4}-\d{4,5}\b'
+    extraction_regex = r"\b[Cc][Vv][Ee]-[0-9]{4}-(?:[0-9]{4}|[1-9][0-9]{4,})\b"
+
+    @classmethod
+    def extract_extraction_from_text(cls, text: str):
+        matches = super().extract_extraction_from_text(text)
+        for match in matches:
+            match["value"] = match["value"].upper()
+        return matches

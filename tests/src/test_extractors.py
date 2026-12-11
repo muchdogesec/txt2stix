@@ -56,3 +56,23 @@ def test_sha2_hash_boundaries(bits, digits):
 
     assert match["value"] == digest
     assert match["start_index"] == [0, len(digest) + len(" next "), len(text) - len(digest)]
+
+
+def test_pattern_cve_variable_length_and_source_offsets():
+    extractor = all_extractors["pattern_cve_id"]
+    first = "CVE-2026-0123"
+    long_id = "CVE-2026-1234567"
+    mixed_case = "cVe-2026-1234567"
+    five_digits = "CVE-2026-12345"
+    text = (
+        f"{first} ({long_id}), {mixed_case}. {five_digits}; "
+        f"CVE-2026-123 CVE-2026-012345 CVE-٢٠٢٦-١٢٣٤ x{first}."
+    )
+
+    extracted = {item["value"]: item["start_index"] for item in pattern.extract_all([extractor], text)}
+
+    assert extracted == {
+        first: [0],
+        long_id: [text.index(long_id), text.index(mixed_case)],
+        five_digits: [text.index(f"{five_digits};")],
+    }
