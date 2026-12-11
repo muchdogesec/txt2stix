@@ -16,6 +16,7 @@ from txt2stix import attack_flow, credential_checker
 from .utils import RELATIONSHIP_TYPES, Txt2StixData, remove_links
 
 from .common import FatalException
+from .retriever import VulmatchBatchError
 
 from .bundler import txt2stixBundler, parse_stix, TLP_LEVEL
 from .admiralty import (
@@ -427,6 +428,8 @@ def process_extracts(bundler: txt2stixBundler, all_extracts: dict):
     for key, extracts in (all_extracts or {}).items():
         try:
             bundler.process_observables(extracts)
+        except VulmatchBatchError:
+            raise
         except Exception:
             logging.exception("processing extracts failed for %s", key, exc_info=True)
 

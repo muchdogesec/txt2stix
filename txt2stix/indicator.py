@@ -107,7 +107,15 @@ def build_observables(
 def _build_observables(
     bundler: txt2stixBundler, stix_mapping, indicator, extracted_value, extractor
 ):
-    retrieved_objects = retrieve_stix_objects(stix_mapping, extracted_value)
+    if (
+        stix_mapping == "vulmatch-cve-id"
+        and isinstance(extracted_value, str)
+        and extracted_value in bundler.prefetched_cve_objects
+    ):
+        prefetched = bundler.prefetched_cve_objects[extracted_value]
+        retrieved_objects = [prefetched] if prefetched is not None else []
+    else:
+        retrieved_objects = retrieve_stix_objects(stix_mapping, extracted_value)
     if retrieved_objects:
         relatable = [sdo["id"] for sdo in retrieved_objects]
         if 'location' in stix_mapping:
