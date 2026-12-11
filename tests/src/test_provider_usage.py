@@ -7,6 +7,7 @@ from llama_index.core.callbacks import CBEventType, EventPayload
 
 from txt2stix.ai_extractor import prompts
 from txt2stix.ai_extractor.openai import OpenAIExtractor
+from txt2stix.ai_extractor.usage import collect_provider_usage
 
 
 @pytest.mark.parametrize(("provider", "model"), [
@@ -15,8 +16,9 @@ from txt2stix.ai_extractor.openai import OpenAIExtractor
     ("openrouter", "openai/gpt-4o-mini"),
 ])
 @pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("collect", [False, True])
 def test_logs_one_provider_usage_record_without_content(
-    provider, model, enabled, monkeypatch, caplog,
+    provider, model, enabled, collect, monkeypatch, caplog,
 ):
     monkeypatch.setenv("TXT2STIX_LOG_PROVIDER_USAGE", str(enabled).lower())
     extractor_class = OpenAIExtractor
@@ -50,15 +52,19 @@ def test_logs_one_provider_usage_record_without_content(
         )
 
     caplog.set_level("INFO", logger="txt2stix.ai_extractor.usage")
+    captured = []
     with httpx.Client(transport=httpx.MockTransport(completion)) as client:
-        extractor = extractor_class(model=model, api_key="fixture", http_client=client)
+        with collect_provider_usage(captured.append if collect else None):
+            extractor = extractor_class(model=model, api_key="fixture", http_client=client)
+        outside_scope = extractor_class(model=model, api_key="fixture", http_client=client)
+        assert len(outside_scope.llm.callback_manager.handlers) == int(enabled)
         if model == "gpt-6-luna":
             assert extractor.content_check_template is prompts.LUNA_CONTENT_CHECKER_WITH_SUMMARY_TEMPL
         else:
             assert extractor.content_check_template is prompts.DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL
         response = extractor.llm.complete("fixture document")
         assert response.text == "fixture completion"
-        if enabled:
+        if enabled or collect:
             extractor.llm.callback_manager.on_event_end(
                 CBEventType.LLM,
                 payload={EventPayload.RESPONSE: SimpleNamespace(raw=response.raw)},
@@ -68,10 +74,12 @@ def test_logs_one_provider_usage_record_without_content(
         for record in caplog.records
         if record.message.startswith("provider_usage ")
     ]
-    assert records == ([{
+    expected = [{
         "provider": provider,
         "model": model,
         "input_tokens": 34,
         "output_tokens": 8,
         "cached_input_tokens": 6,
-    }] if enabled else [])
+    }]
+    assert records == (expected if enabled else [])
+    assert captured == (expected if collect else [])

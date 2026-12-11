@@ -4,12 +4,25 @@ import json
 import logging
 import os
 from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
 from threading import Lock
 
 from llama_index.core.callbacks import CallbackManager, CBEventType, EventPayload
 from llama_index.core.callbacks.base_handler import BaseCallbackHandler
 
 logger = logging.getLogger(__name__)
+_usage_sink = ContextVar("provider_usage_sink", default=None)
+
+
+@contextmanager
+def collect_provider_usage(sink):
+    """Send usage from extractors created in this scope to the caller's sink."""
+    token = _usage_sink.set(sink)
+    try:
+        yield
+    finally:
+        _usage_sink.reset(token)
 
 
 def _field(value, name):
@@ -17,10 +30,12 @@ def _field(value, name):
 
 
 class _ProviderUsageHandler(BaseCallbackHandler):
-    def __init__(self, provider, model):
+    def __init__(self, provider, model, sink, log_usage):
         super().__init__(event_starts_to_ignore=[], event_ends_to_ignore=[])
         self.provider = provider
         self.model = model
+        self._sink = sink
+        self._log_usage = log_usage
         self._recent_responses = deque(maxlen=256)
         self._lock = Lock()
 
@@ -54,7 +69,10 @@ class _ProviderUsageHandler(BaseCallbackHandler):
         cached = _field(_field(usage, "prompt_tokens_details"), "cached_tokens")
         if type(cached) is int and 0 <= cached <= input_tokens:
             record["cached_input_tokens"] = cached
-        logger.info("provider_usage %s", json.dumps(record, separators=(",", ":")))
+        if self._log_usage:
+            logger.info("provider_usage %s", json.dumps(record, separators=(",", ":")))
+        if self._sink is not None:
+            self._sink(record)
 
     def start_trace(self, trace_id=None):
         pass
@@ -64,7 +82,12 @@ class _ProviderUsageHandler(BaseCallbackHandler):
 
 
 def add_usage_logging(llm, provider):
-    if os.environ.get("TXT2STIX_LOG_PROVIDER_USAGE") != "true":
+    log_usage = os.environ.get("TXT2STIX_LOG_PROVIDER_USAGE") == "true"
+    sink = _usage_sink.get()
+    if not log_usage and sink is None:
         return
-    handlers = [*llm.callback_manager.handlers, _ProviderUsageHandler(provider, llm.model)]
+    handlers = [
+        *llm.callback_manager.handlers,
+        _ProviderUsageHandler(provider, llm.model, sink, log_usage),
+    ]
     llm.callback_manager = CallbackManager(handlers)
