@@ -4,6 +4,7 @@ import os
 from txt2stix.ai_extractor import prompts
 from txt2stix.ai_extractor.base import BaseAIExtractor
 from .usage import add_usage_logging
+from .usage_stage import provider_usage_stage
 from llama_index.llms.openai import OpenAI
 
 
@@ -36,7 +37,8 @@ class OpenAIExtractor(BaseAIExtractor, provider="openai"):
         ):
             from .evidence import extract_with_source_evidence
 
-            return extract_with_source_evidence(self.llm, input_text, extractors)
+            with provider_usage_stage("entities"):
+                return extract_with_source_evidence(self.llm, input_text, extractors)
         return super().extract_objects(input_text, extractors)
 
     def count_tokens(self, text):

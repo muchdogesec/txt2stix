@@ -5,6 +5,7 @@ from typing import Type
 from txt2stix.ai_extractor import prompts
 from txt2stix.ai_extractor.data_models import AttackFlowList, DescribesIncident, ExtractionList, RelationshipList
 
+from txt2stix.ai_extractor.usage_stage import provider_usage_stage
 from txt2stix.lookups import find_get_indexes
 
 def new_completion_program(llm, output_model, prompt, verbose=True):
@@ -68,6 +69,7 @@ class BaseAIExtractor():
             llm=self.llm,
         )
 
+    @provider_usage_stage("content_check")
     def check_content(self, text) -> DescribesIncident:
         return self._get_content_checker_program()(context_str=text)
 
@@ -79,6 +81,7 @@ class BaseAIExtractor():
             llm=self.llm,
         )
 
+    @provider_usage_stage("attack_flow")
     def extract_attack_flow(self, input_text, techniques) -> AttackFlowList:
         extracted_techniques = []
         for t in techniques.values():
@@ -92,6 +95,7 @@ class BaseAIExtractor():
             )
         return self._get_attack_flow_program()(document=input_text, extracted_techniques=extracted_techniques)
 
+    @provider_usage_stage("relationships")
     def extract_relationships(self, input_text, extractions, relationship_types: list[str]) -> RelationshipList:
         result = self._get_relationship_program()(
             relationship_types=relationship_types, input_file=input_text, extractions=extractions,
@@ -102,6 +106,7 @@ class BaseAIExtractor():
         ]
         return result
 
+    @provider_usage_stage("entities")
     def extract_objects(self, input_text: str, extractors) -> ExtractionList:
         from .utils import get_extractors_str
         extraction_list: ExtractionList = self._get_extraction_program()(extractors=get_extractors_str(extractors), input_file=input_text)
