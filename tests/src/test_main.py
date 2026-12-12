@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 from pathlib import Path
 import sys
 import os
+from weakref import ref
 
 from txt2stix.utils import RELATIONSHIP_TYPES, remove_links
 
@@ -702,7 +703,6 @@ def test_validate_token_count():
     mock_extractor1.extractor_name = "test_extractor_under_limit"
     mock_extractor1.count_tokens.return_value = 500
 
-    # Use different input text to avoid lru_cache collision
     validate_token_count(1000, "test input 1", [mock_extractor1])
 
     # Test case 2: Should raise when over limit
@@ -711,5 +711,30 @@ def test_validate_token_count():
     mock_extractor2.count_tokens.return_value = 1500
 
     with pytest.raises(FatalException, match="exceeds INPUT_TOKEN_LIMIT"):
-        # Use different input text to avoid lru_cache collision
         validate_token_count(1000, "test input 2", [mock_extractor2])
+
+
+def test_token_counts_reuse_only_the_current_document():
+    class Document(str):
+        pass
+
+    class Extractor:
+        extractor_name = "fixture"
+        calls = 0
+
+        def count_tokens(self, content):
+            self.calls += 1
+            return len(content)
+
+    model = Extractor()
+    document = Document("article")
+    model_reference, document_reference = ref(model), ref(document)
+    counts = {}
+    validate_token_count(100, document, [model], counts=counts)
+    validate_token_count(100, document, [model], counts=counts)
+    assert model.calls == 1
+    validate_token_count(100, Document("another article"), [model])
+    assert model.calls == 2
+    del model, document, counts
+    assert model_reference() is None
+    assert document_reference() is None

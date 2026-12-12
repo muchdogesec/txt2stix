@@ -458,10 +458,15 @@ def extract_relationships(
     return relationships
 
 
-def validate_token_count(max_tokens, input, extractors: list[BaseAIExtractor]):
+def validate_token_count(max_tokens, input, extractors: list[BaseAIExtractor], *, counts=None):
+    """Validate one document, optionally reusing its counts across stages."""
+    if counts is None:
+        counts = {}
     logging.info("INPUT_TOKEN_LIMIT = %d", max_tokens)
     for extractor in extractors:
-        token_count = _count_token(extractor, input)
+        if extractor not in counts:
+            counts[extractor] = extractor.count_tokens(input)
+        token_count = counts[extractor]
         logging.info(
             f"{extractor.extractor_name}: input_file token count = {token_count}"
         )
@@ -469,11 +474,6 @@ def validate_token_count(max_tokens, input, extractors: list[BaseAIExtractor]):
             raise FatalException(
                 f"{extractor.extractor_name}: input_file token count ({token_count}) exceeds INPUT_TOKEN_LIMIT ({max_tokens})"
             )
-
-
-@functools.lru_cache
-def _count_token(extractor: BaseAIExtractor, input: str):
-    return extractor.count_tokens(input)
 
 
 def run_txt2stix(
@@ -545,6 +545,7 @@ def extraction_phase(
 ) -> Txt2StixData:
     """Perform token validation and run extractors/AI models. Does NOT modify a bundler."""
     should_extract = True
+    token_counts = {}
     txt2stix_data = Txt2StixData.model_construct()
     txt2stix_data.extractions = txt2stix_data.attack_flow = (
         txt2stix_data.relationships
@@ -556,7 +557,7 @@ def extraction_phase(
     if ai_content_check_provider:
         logging.info("checking content")
         model: BaseAIExtractor = ai_content_check_provider
-        validate_token_count(input_token_limit, preprocessed_text, [model])
+        validate_token_count(input_token_limit, preprocessed_text, [model], counts=token_counts)
         txt2stix_data.content_check = model.check_content(preprocessed_text)
         should_extract = txt2stix_data.content_check.describes_incident
         logging.info("=== ai-check-content output ====")
@@ -567,11 +568,11 @@ def extraction_phase(
     if should_extract or ai_extract_if_no_incidence:
         if extractors_map.get("ai"):
             validate_token_count(
-                input_token_limit, preprocessed_text, ai_settings_extractions
+                input_token_limit, preprocessed_text, ai_settings_extractions, counts=token_counts
             )
         if relationship_mode == "ai":
             validate_token_count(
-                input_token_limit, preprocessed_text, [ai_settings_relationships]
+                input_token_limit, preprocessed_text, [ai_settings_relationships], counts=token_counts
             )
 
         txt2stix_data.extractions = run_extractors(
