@@ -8,7 +8,13 @@ import pytest
 from txt2stix import get_all_extractors
 from txt2stix.ai_extractor.utils import DescribesIncident
 from txt2stix.bundler import txt2stixBundler
-from txt2stix.txt2stix import parse_extractors_globbed, parse_model, run_txt2stix
+from txt2stix.txt2stix import (
+    RELATIONSHIP_TYPES,
+    extract_relationships,
+    parse_extractors_globbed,
+    parse_model,
+    run_txt2stix,
+)
 
 from txt2stix.ai_extractor.utils import (
     AttackFlowList,
@@ -360,6 +366,30 @@ def test_attack_flow_or_nav__no_preset_flow(mock_extract_attack_flow, subtests):
         )
         assert retval.attack_flow == "a"
         assert retval.navigator_layer == "b"
+
+
+def test_relationship_extraction_skips_single_entity():
+    model = mock.Mock()
+    result = extract_relationships("An IPv4 address appeared.", {"pattern": [{"id": "ex-0"}]}, model)
+    assert result == {"relationships": [], "success": False}
+    model.extract_relationships.assert_not_called()
+
+
+def test_relationship_extraction_keeps_distinct_endpoints():
+    model = mock.Mock()
+    model.extract_relationships.return_value.model_dump.return_value = {
+        "relationships": [
+            {"source_ref": "ex-0", "target_ref": "ex-1", "relationship_type": "resolves-to"},
+        ],
+        "success": True,
+    }
+    text = "The domain resolves to the IPv4 address."
+    extractions = [{"id": "ex-0"}, {"id": "ex-1"}]
+
+    result = extract_relationships(text, {"pattern": extractions}, model)
+
+    model.extract_relationships.assert_called_once_with(text, extractions, RELATIONSHIP_TYPES)
+    assert result == model.extract_relationships.return_value.model_dump.return_value
 
 
 @mock.patch("txt2stix.txt2stix.extract_relationships")
