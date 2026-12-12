@@ -150,6 +150,8 @@ def test_multiple_terms_in_string():
         ("An ALPHA and a beta-test", {"alpha", "beta", "absent"}, {"alpha"}),
         ("An ASCII letter k", {"K", "absent"}, {"K"}),
         ("A Unicode letter K", {"k", "absent"}, {"k"}),
+        ("Unicode letters İ ı ſ", {"i", "s", "absent"}, {"i", "s"}),
+        ("A résumé mentions ſ1574", {"S1574", "absent"}, {"S1574"}),
     ],
 )
 def test_lookup_prefilter_preserves_regex_matching(text, terms, matched):
@@ -157,11 +159,12 @@ def test_lookup_prefilter_preserves_regex_matching(text, terms, matched):
     assert {result["value"] for result in extract_all([extractor], text)} == matched
 
 
-def test_ascii_lookup_skips_regex_for_absent_terms():
+@pytest.mark.parametrize("text", ["An ALPHA", "A résumé AŁPHA and ALPHA"])
+def test_ascii_lookup_skips_regex_for_absent_terms(text):
     extractor = make_extractor("unused.txt", terms={"absent", "alpha"})
     with patch("txt2stix.lookups.find_get_indexes_re", wraps=find_get_indexes_re) as find:
-        extract_all([extractor], "An ALPHA")
-    find.assert_called_once_with("alpha", "An ALPHA")
+        extract_all([extractor], text)
+    find.assert_called_once_with("alpha", text)
 
 
 def test_enterprise_attack_lookup_retains_retired_literal():
