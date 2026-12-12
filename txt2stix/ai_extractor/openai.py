@@ -3,7 +3,8 @@ import logging
 import os
 from txt2stix.ai_extractor import prompts
 from txt2stix.ai_extractor.base import BaseAIExtractor
-from .usage import add_usage_logging, provider_usage_stage
+from .usage import add_usage_logging
+from .usage_stage import provider_usage_stage
 from llama_index.llms.openai import OpenAI
 
 

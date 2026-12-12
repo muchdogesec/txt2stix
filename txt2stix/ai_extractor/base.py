@@ -5,7 +5,7 @@ from typing import Type
 from txt2stix.ai_extractor import prompts
 from txt2stix.ai_extractor.data_models import AttackFlowList, DescribesIncident, ExtractionList, RelationshipList
 
-from txt2stix.ai_extractor.usage import provider_usage_stage
+from txt2stix.ai_extractor.usage_stage import provider_usage_stage
 from txt2stix.lookups import find_get_indexes
 
 def new_completion_program(llm, output_model, prompt, verbose=True):

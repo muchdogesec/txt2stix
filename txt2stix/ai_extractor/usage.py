@@ -11,19 +11,10 @@ from threading import Lock
 from llama_index.core.callbacks import CallbackManager, CBEventType, EventPayload
 from llama_index.core.callbacks.base_handler import BaseCallbackHandler
 
+from .usage_stage import current_usage_stage
+
 logger = logging.getLogger(__name__)
 _usage_sink = ContextVar("provider_usage_sink", default=None)
-_usage_stage = ContextVar("provider_usage_stage", default=None)
-
-
-@contextmanager
-def provider_usage_stage(stage):
-    """Attribute synchronous model calls to the stage that requested them."""
-    token = _usage_stage.set(stage)
-    try:
-        yield
-    finally:
-        _usage_stage.reset(token)
 
 
 @contextmanager
@@ -81,7 +72,7 @@ class _ProviderUsageHandler(BaseCallbackHandler):
         if type(cached) is int and 0 <= cached <= input_tokens:
             record["cached_input_tokens"] = cached
         if self._log_usage:
-            stage = _usage_stage.get()
+            stage = current_usage_stage.get()
             log_record = dict(record, stage=stage) if stage is not None else record
             logger.info("provider_usage %s", json.dumps(log_record, separators=(",", ":")))
         if self._sink is not None:
