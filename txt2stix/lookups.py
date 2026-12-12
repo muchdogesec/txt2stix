@@ -1,3 +1,5 @@
+from functools import lru_cache
+import json
 import uuid
 import yaml
 from .common import FatalException, NamedDict
@@ -8,10 +10,26 @@ import csv
 from pathlib import Path
 
 
+ENTERPRISE_ATTACK_ID_LOOKUP = "mitre_attack_enterprise_id_v18_0.txt"
+ENTERPRISE_ATTACK_REVOKED_IDS = "mitre_attack_enterprise_revoked_ids_v18_0.json"
+
+
+@lru_cache(maxsize=8)
+def load_enterprise_attack_revoked_ids(lookup_dir: Path) -> dict[str, str]:
+    mapping_path = lookup_dir / ENTERPRISE_ATTACK_REVOKED_IDS
+    try:
+        return json.loads(mapping_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
 def load_lookup(extractor):
     if extractor.terms:
         return extractor.terms
-    extractor.terms = set(Path(extractor.file).read_text().splitlines())
+    lookup_path = Path(extractor.file)
+    extractor.terms = set(lookup_path.read_text().splitlines())
+    if lookup_path.name == ENTERPRISE_ATTACK_ID_LOOKUP:
+        extractor.terms.update(load_enterprise_attack_revoked_ids(lookup_path.parent))
     return extractor.terms
 
 def find_all(extractor, input_str, start_id=0):

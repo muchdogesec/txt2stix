@@ -222,3 +222,26 @@ def test_prefetch_does_not_query_for_small_groups():
     with mock.patch("txt2stix.retriever.requests.Session.get") as get:
         assert prefetch_cve_objects(["CVE-2026-12345"] * 20) == {}
     get.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("matrix", "reported", "requested"),
+    [
+        ("enterprise", "T1574.002", "T1574.001"),
+        ("enterprise", "T1574.001", "T1574.001"),
+        ("enterprise", "T9999.999", "T9999.999"),
+        ("mobile", "T1574.002", "T1574.002"),
+        ("ics", "T1574.002", "T1574.002"),
+    ],
+)
+def test_retrieve_attack_id_uses_catalog_successor_only_for_enterprise(
+    matrix, reported, requested
+):
+    objects = [{"type": "attack-pattern"}]
+    with mock.patch.object(
+        STIXObjectRetriever, "get_attack_object", return_value=objects
+    ) as get_object:
+        result = retrieve_stix_objects(f"ctibutler-mitre-attack-{matrix}-id", reported)
+
+    get_object.assert_called_once_with(matrix, requested)
+    assert result == objects

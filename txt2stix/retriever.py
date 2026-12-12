@@ -1,11 +1,14 @@
 import logging
 import re
+from pathlib import Path
 from urllib.parse import urljoin
 import dotenv, os
 import stix2
 import requests
 
 from txt2stix.common import MinorException
+from txt2stix.lookups import load_enterprise_attack_revoked_ids
+from txt2stix.utils import get_include_path
 
 dotenv.load_dotenv()
 
@@ -148,7 +151,8 @@ def _retrieve_stix_objects(host, knowledge_base, filter_value):
         case "mitre-attack-mobile-id":
             return retreiver.get_attack_object("mobile", filter_value)
         case "mitre-attack-enterprise-id":
-            return retreiver.get_attack_object("enterprise", filter_value)
+            aliases = load_enterprise_attack_revoked_ids(Path(get_include_path()) / "lookups")
+            return retreiver.get_attack_object("enterprise", aliases.get(filter_value, filter_value))
 
         ### Others by ID
         case "mitre-capec-id":

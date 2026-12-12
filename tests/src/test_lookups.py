@@ -162,3 +162,20 @@ def test_ascii_lookup_skips_regex_for_absent_terms():
     with patch("txt2stix.lookups.find_get_indexes_re", wraps=find_get_indexes_re) as find:
         extract_all([extractor], "An ALPHA")
     find.assert_called_once_with("alpha", "An ALPHA")
+
+
+def test_enterprise_attack_lookup_retains_retired_literal():
+    from txt2stix.extractions import parse_extraction_config
+    from txt2stix.utils import get_include_path
+
+    extractor = parse_extraction_config(get_include_path())[
+        "lookup_mitre_attack_enterprise_id"
+    ]
+    results = extract_all(
+        [extractor], "The report cites (T1574.002), (T1574.001), and (T9999.999)."
+    )
+
+    assert {result["value"] for result in results} == {"T1574.002", "T1574.001"}
+    assert {result["stix_mapping"] for result in results} == {
+        "ctibutler-mitre-attack-enterprise-id"
+    }
