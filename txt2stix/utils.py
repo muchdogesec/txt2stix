@@ -74,6 +74,7 @@ class ImageLinkRemover(MarkdownRenderer):
 
 
 class Txt2StixData(BaseModel):
+    pending_cve_ids: list[str] | None = None
     content_check: DescribesIncident = Field(default=None)
     extractions: dict = Field(default=None)
     relationships: dict|RelationshipList = Field(default_factory=dict)

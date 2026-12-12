@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 from .common import TXT2STIX_IDENTITY, TXT2STIX_MARKING, UUID_NAMESPACE, MinorException
 
 from .retriever import retrieve_stix_objects
+from .cve import CVE_MAPPING, normalize_cve_id, provisional_cve
 
 logger = logging.getLogger("txt2stix.indicator")
 
@@ -107,6 +108,17 @@ def build_observables(
 def _build_observables(
     bundler: txt2stixBundler, stix_mapping, indicator, extracted_value, extractor
 ):
+    if stix_mapping == CVE_MAPPING and bundler.cve_lookup is not None:
+        cve_id = normalize_cve_id(extracted_value)
+        if cve_id in bundler.prefetched_cve_objects:
+            vulnerability = bundler.prefetched_cve_objects[cve_id]
+        else:
+            vulnerability = bundler.cve_lookup(cve_id)
+            bundler.prefetched_cve_objects[cve_id] = vulnerability
+        if vulnerability is None:
+            vulnerability = provisional_cve(cve_id, bundler.report)
+        return [vulnerability], [vulnerability["id"]]
+
     if (
         stix_mapping == "vulmatch-cve-id"
         and isinstance(extracted_value, str)

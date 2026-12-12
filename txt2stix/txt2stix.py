@@ -15,7 +15,7 @@ from txt2stix import attack_flow, credential_checker
 
 from .utils import RELATIONSHIP_TYPES, Txt2StixData, remove_links
 
-from .common import FatalException
+from .common import FatalException, MinorException
 from .retriever import VulmatchBatchError
 
 from .bundler import txt2stixBundler, parse_stix, TLP_LEVEL
@@ -610,6 +610,9 @@ def processing_phase(
     """Process extracted `data` into the given `bundler` without invoking LLMs."""
     for d in itertools.chain([], *(data.extractions or {}).values()):
         d.pop("error", None)
+        if bundler.cve_lookup is not None:
+            d.pop("cve_object_id", None)
+            d.pop("cve_provisional", None)
 
     if data.language:
         bundler.report["lang"] = data.language
@@ -635,6 +638,22 @@ def processing_phase(
 
     # process extracts into bundler
     process_extracts(bundler, data.extractions)
+
+    if bundler.cve_lookup is not None:
+        from .cve import normalize_cve_id
+
+        pending = set()
+        for extraction in itertools.chain(*(data.extractions or {}).values()):
+            extractor = bundler.all_extractors.get(extraction.get("type"))
+            if extractor is None or extractor.stix_mapping != "vulmatch-cve-id":
+                continue
+            if extraction.get("cve_object_id") and not extraction.get("cve_provisional"):
+                continue
+            try:
+                pending.add(normalize_cve_id(extraction.get("value")))
+            except MinorException:
+                pass
+        data.pending_cve_ids = sorted(pending) or None
 
     # process relationships into bundler
     try:

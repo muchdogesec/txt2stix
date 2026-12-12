@@ -58,6 +58,7 @@ class txt2stixBundler:
     _flow_objects = []
     default_identity = TXT2STIX_IDENTITY
     default_marking = TXT2STIX_MARKING
+    cve_lookup = None
 
     def __init__(
         self,
@@ -269,6 +270,12 @@ class txt2stixBundler:
         for sdo in objects:
             sdo = parse_stix(sdo, allow_custom=True)
             self.add_ref(sdo)
+
+        if stix_mapping == "vulmatch-cve-id" and self.cve_lookup is not None:
+            extracted_dict["cve_object_id"] = objects[0]["id"]
+            extracted_dict["cve_provisional"] = objects[0].get(
+                "x_txt2stix_provisional", False
+            )
 
     def new_indicator(self, extractor, stix_mapping, extracted_value):
         indicator = {
