@@ -16,10 +16,11 @@ from txt2stix.ai_extractor.usage import collect_provider_usage
     ("openai", "gpt-6-luna"),
     ("openrouter", "openai/gpt-4o-mini"),
 ])
+@pytest.mark.parametrize("stage", [None, "content_check"])
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("collect", [False, True])
 def test_logs_one_provider_usage_record_without_content(
-    provider, model, enabled, collect, monkeypatch, caplog,
+    provider, model, enabled, collect, stage, monkeypatch, caplog,
 ):
     monkeypatch.setenv("TXT2STIX_LOG_PROVIDER_USAGE", str(enabled).lower())
     extractor_class = OpenAIExtractor
@@ -63,7 +64,14 @@ def test_logs_one_provider_usage_record_without_content(
             assert extractor.content_check_template is prompts.LUNA_CONTENT_CHECKER_WITH_SUMMARY_TEMPL
         else:
             assert extractor.content_check_template is prompts.DEFAULT_CONTENT_CHECKER_WITH_SUMMARY_TEMPL
-        response = extractor.llm.complete("fixture document")
+        if stage == "content_check":
+            monkeypatch.setattr(
+                extractor, "_get_content_checker_program",
+                lambda: lambda context_str: extractor.llm.complete(context_str),
+            )
+            response = extractor.check_content("fixture document")
+        else:
+            response = extractor.llm.complete("fixture document")
         assert response.text == "fixture completion"
         if enabled or collect:
             extractor.llm.callback_manager.on_event_end(
@@ -82,7 +90,8 @@ def test_logs_one_provider_usage_record_without_content(
         "output_tokens": 8,
         "cached_input_tokens": 6,
     }]
-    assert records == (expected if enabled else [])
+    expected_logs = [dict(expected[0], stage=stage)] if stage else expected
+    assert records == (expected_logs if enabled else [])
     assert captured == (expected if collect else [])
 
 def test_attack_flow_inputs_include_platforms_without_requiring_metadata(monkeypatch):
