@@ -142,6 +142,11 @@ class STIXObjectRetriever:
         return data
 
 
+def canonical_enterprise_attack_id(value):
+    aliases = load_enterprise_attack_revoked_ids(Path(get_include_path()) / "lookups")
+    return aliases.get(value, value)
+
+
 def _retrieve_stix_objects(host, knowledge_base, filter_value):
     retreiver = STIXObjectRetriever(host)
     match knowledge_base:
@@ -151,8 +156,7 @@ def _retrieve_stix_objects(host, knowledge_base, filter_value):
         case "mitre-attack-mobile-id":
             return retreiver.get_attack_object("mobile", filter_value)
         case "mitre-attack-enterprise-id":
-            aliases = load_enterprise_attack_revoked_ids(Path(get_include_path()) / "lookups")
-            return retreiver.get_attack_object("enterprise", aliases.get(filter_value, filter_value))
+            return retreiver.get_attack_object("enterprise", canonical_enterprise_attack_id(filter_value))
 
         ### Others by ID
         case "mitre-capec-id":
@@ -228,16 +232,26 @@ def _retrieve_stix_objects(host, knowledge_base, filter_value):
             )
 
 
-def retrieve_stix_objects(stix_mapping: str, filter_value, host=None):
+def retrieve_stix_objects(stix_mapping: str, filter_value, host=None, *, enterprise_attack_cache=None):
     knowledge_base = stix_mapping
     if not host:
         host, _, knowledge_base = stix_mapping.partition("-")
+    if enterprise_attack_cache is not None and (host, knowledge_base) != (
+        "ctibutler", "mitre-attack-enterprise-id",
+    ):
+        enterprise_attack_cache = None
+    if enterprise_attack_cache is not None:
+        canonical_id = canonical_enterprise_attack_id(filter_value)
+        if canonical_id in enterprise_attack_cache:
+            return enterprise_attack_cache[canonical_id]
     try:
         objects = _retrieve_stix_objects(host, knowledge_base, filter_value)
         if not objects:
             raise MinorException(f"{host} returned no data")
         if len(objects)> 15:
             raise MinorException(f"{host} returned too much data ({len(objects)})")
+        if enterprise_attack_cache is not None and len(enterprise_attack_cache) < 256:
+            enterprise_attack_cache[canonical_id] = objects
         return objects
     except UnsupportedRemoteExtraction:
         return None
