@@ -1,3 +1,4 @@
+import os
 from unittest.mock import Mock
 
 import pytest
@@ -39,23 +40,40 @@ def test_confirmed_catalog_miss_produces_marked_report_scoped_vulnerability():
 @pytest.mark.parametrize(
     ("status", "payload", "missing"),
     [
-        (404, '{"details":"No object with cve_id = CVE-2026-12345"}', True),
+        (200, '{"objects":[],"total_results_count":0}', True),
         (404, '{"message":"non-existent page"}', False),
         (429, '{}', False),
         (503, '{}', False),
     ],
 )
-def test_only_cve_catalog_404_is_a_confirmed_miss(monkeypatch, status, payload, missing):
+def test_only_complete_empty_catalog_page_is_a_confirmed_miss(monkeypatch, status, payload, missing):
     response = Response()
     response.status_code = status
     response._content = payload.encode()
-    monkeypatch.setattr(cve, "retrieve_stix_objects", Mock(side_effect=HTTPError(response=response)))
+    monkeypatch.setenv("VULMATCH_BASE_URL", "https://vulmatch.example")
+    monkeypatch.setattr("requests.Session.get", Mock(return_value=response))
 
     if missing:
         assert cve.lookup_cve(CVE_ID) is None
     else:
         with pytest.raises(HTTPError):
             cve.lookup_cve(CVE_ID)
+
+
+def test_incomplete_catalog_page_does_not_create_provisional_cve(monkeypatch):
+    response = Response()
+    response.status_code = 200
+    response._content = b'{"objects":[],"total_results_count":1}'
+    monkeypatch.setenv("VULMATCH_BASE_URL", "https://vulmatch.example")
+    monkeypatch.setattr("requests.Session.get", Mock(return_value=response))
+
+    with pytest.raises(ValueError, match="incomplete vulnerability page"):
+        cve.lookup_cve(CVE_ID)
+
+
+@pytest.mark.skipif(not os.getenv("VULMATCH_BASE_URL"), reason="requires the live Vulmatch catalog")
+def test_live_catalog_confirms_missing_cve():
+    assert cve.lookup_cve("CVE-2099-987654") is None
 
 
 def test_saved_extractions_generate_relationship_to_provisional_cve():

@@ -1,10 +1,8 @@
 import re
 from uuid import uuid5
 
-from requests import HTTPError
-
 from .common import UUID_NAMESPACE, MinorException
-from .retriever import retrieve_stix_objects
+from .retriever import STIXObjectRetriever
 
 
 CVE_MAPPING = "vulmatch-cve-id"
@@ -19,32 +17,14 @@ def normalize_cve_id(value):
 
 
 def lookup_cve(cve_id):
-    """Return the canonical object, or None for Vulmatch's CVE-not-found response."""
-    try:
-        objects = retrieve_stix_objects(CVE_MAPPING, cve_id)
-    except HTTPError as exc:
-        response = exc.response
-        if response is not None and response.status_code == 404:
-            try:
-                payload = response.json()
-            except ValueError:
-                raise exc
-            message = f"No object with cve_id = {cve_id}"
-            if isinstance(payload, dict) and message in (
-                payload.get("details"), payload.get("message"), payload.get("detail")
-            ):
-                return None
-        raise
-
-    if (
-        not objects
-        or len(objects) != 1
-        or objects[0].get("type") != "vulnerability"
-        or objects[0].get("name") != cve_id
-        or not objects[0].get("id", "").startswith("vulnerability--")
-    ):
+    """Resolve an exact CVE through the same validated catalog page as batch lookups."""
+    cve_id = normalize_cve_id(cve_id)
+    retriever = STIXObjectRetriever("vulmatch")
+    with retriever.session:
+        vulnerability = retriever.get_cve_objects([cve_id]).get(cve_id)
+    if vulnerability is not None and not vulnerability.get("id", "").startswith("vulnerability--"):
         raise MinorException("unexpected Vulmatch response")
-    return objects[0]
+    return vulnerability
 
 
 def provisional_cve(cve_id, report):
