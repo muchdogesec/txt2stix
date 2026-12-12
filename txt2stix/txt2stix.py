@@ -443,6 +443,9 @@ def extract_relationships(
     try:
         # flatten extracts into a single list
         flattened = list(itertools.chain(*all_extracts.values()))
+        if len(flattened) < 2:
+            # The bundler only accepts relationships between distinct extractions.
+            return {"relationships": [], "success": False}
         rel = ai_extractor_session.extract_relationships(
             text_content, flattened, RELATIONSHIP_TYPES
         )
