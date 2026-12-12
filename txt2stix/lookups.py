@@ -12,6 +12,7 @@ from pathlib import Path
 
 ENTERPRISE_ATTACK_ID_LOOKUP = "mitre_attack_enterprise_id_v18_0.txt"
 ENTERPRISE_ATTACK_REVOKED_IDS = "mitre_attack_enterprise_revoked_ids_v18_0.json"
+ASCII_REGEX_EQUIVALENTS = str.maketrans("İıſK", "iisk")
 
 
 @lru_cache(maxsize=8)
@@ -55,10 +56,13 @@ def extract_all(extractors, input_str):
     terms_ex:list[tuple[str, str, str]] = merge_lookups(extractors)
     seen_indexes = set()
     retval = []
-    ascii_text = input_str.lower() if input_str.isascii() else None
+    # Include Unicode equivalents of ASCII letters in the prefilter. The original
+    # regular expression still verifies spelling, boundaries and match positions.
+    comparable_text = (
+        input_str if input_str.isascii() else input_str.translate(ASCII_REGEX_EQUIVALENTS)
+    ).lower()
     for term, stix_mapping, slug in terms_ex:
-        # Regex IGNORECASE has additional Unicode equivalences.
-        if ascii_text is not None and term.isascii() and term.lower() not in ascii_text:
+        if term.isascii() and term.lower() not in comparable_text:
             continue
         indexes = set(find_get_indexes_re(term, input_str))
         difference = list(indexes.difference(seen_indexes))
