@@ -7,6 +7,7 @@ import itertools
 import fnmatch
 import re
 from pathlib import Path
+from typing import Callable, Optional
 import sys, os
 
 
@@ -492,9 +493,14 @@ def run_txt2stix(
     txt2stix_data: Txt2StixData = None,
     *,
     strict=False,
+    on_extracted: Optional[Callable[[Txt2StixData], None]] = None,
     **kwargs,
 ) -> Txt2StixData:
-    """Extract and build a bundle, propagating configured stage errors in strict mode."""
+    """Extract and build a bundle, optionally persisting newly extracted data before processing.
+
+    If supplied, on_extracted runs only for new extractions. Errors from this
+    callback propagate before bundle processing begins.
+    """
     # First, perform extraction-phase (LLM and extractor calls). This does not
     # modify the provided bundler so the results can be saved and replayed.
     # skip extraction phase if txt2stix_data is passed
@@ -512,6 +518,8 @@ def run_txt2stix(
             ai_extract_if_no_incidence=ai_extract_if_no_incidence,
             strict=strict,
         )
+        if on_extracted is not None:
+            on_extracted(txt2stix_data)
     else:
         logging.info("=== Skipping Extraction Phase (replaying saved data) ===")
 
