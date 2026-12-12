@@ -846,3 +846,46 @@ def test_vulmatch_batch_timeout_reaches_the_bundle_caller(bundler, monkeypatch):
             process_extracts(bundler, {"pattern": rows})
     assert get.call_count == 1
     assert not any("error" in row for row in rows)
+
+
+def test_ai_and_literal_enterprise_alias_share_one_graph_object():
+    from txt2stix.attack_flow import get_techniques_from_extracted_objects
+    from txt2stix.extractions import parse_extraction_config
+    from txt2stix.lookups import extract_all
+    from txt2stix.retriever import STIXObjectRetriever
+    from txt2stix.utils import get_include_path
+
+    text = "The report cites (T1574.002)."
+    ai_type = "ai_mitre_attack_enterprise"
+    lookup_type = "lookup_mitre_attack_enterprise_id"
+    catalog = parse_extraction_config(get_include_path())
+    extractors = {key: catalog[key] for key in (ai_type, lookup_type)}
+    bundler = txt2stixBundler("Graph parity", None, "clear", text, 0, extractors, [])
+    [literal] = extract_all([extractors[lookup_type]], text)
+    literal["id"] = "lookup"
+    ai = {"id": "ai", "type": ai_type, "value": "T1574.001"}
+    technique = {
+        "type": "attack-pattern",
+        "spec_version": "2.1",
+        "id": "attack-pattern--11111111-1111-4111-8111-111111111111",
+        "created": "2020-01-01T00:00:00.000Z",
+        "modified": "2020-01-01T00:00:00.000Z",
+        "name": "Synthetic catalog technique",
+        "external_references": [{"source_name": "mitre-attack", "external_id": "T1574.001"}],
+        "x_mitre_domains": ["enterprise-attack"],
+        "x_mitre_platforms": ["Windows"],
+        "kill_chain_phases": [{"kill_chain_name": "mitre-attack", "phase_name": "defense-evasion"}],
+    }
+    with patch.object(STIXObjectRetriever, "get_attack_object", return_value=[technique]) as lookup:
+        bundler.process_observables([ai, literal])
+        lookup.assert_called_once_with("enterprise", "T1574.001")
+
+    assert "error" not in ai and "error" not in literal
+    assert literal["value"] == "T1574.002"
+    assert bundler.id_map["ai"] == bundler.id_map["lookup"] == [technique["id"]]
+    bundler.add_ai_relationship({"source_ref": "ai", "target_ref": "lookup", "relationship_type": "related-to"})
+    assert bundler.report["object_refs"].count(technique["id"]) == 1
+    assert sum(obj["id"] == technique["id"] for obj in bundler.bundle.objects) == 1
+    assert not any(obj["type"] == "relationship" for obj in bundler.bundle.objects)
+    tactics = {"enterprise-attack": {"defense-evasion": {"external_references": [{"external_id": "TA0005"}]}}}
+    assert set(get_techniques_from_extracted_objects(bundler.bundle.objects, tactics)) == {"T1574.001"}

@@ -126,6 +126,10 @@ def _build_observables(
     ):
         prefetched = bundler.prefetched_cve_objects[extracted_value]
         retrieved_objects = [prefetched] if prefetched is not None else []
+    elif stix_mapping == "ctibutler-mitre-attack-enterprise-id":
+        retrieved_objects = retrieve_stix_objects(
+            stix_mapping, extracted_value, enterprise_attack_cache=bundler.enterprise_attack_cache,
+        )
     else:
         retrieved_objects = retrieve_stix_objects(stix_mapping, extracted_value)
     if retrieved_objects:

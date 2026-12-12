@@ -1,6 +1,7 @@
 from unittest import mock
 
 import pytest
+from txt2stix.common import MinorException
 from txt2stix.retriever import (
     STIXObjectRetriever,
     _retrieve_stix_objects,
@@ -245,3 +246,27 @@ def test_retrieve_attack_id_uses_catalog_successor_only_for_enterprise(
 
     get_object.assert_called_once_with(matrix, requested)
     assert result == objects
+
+
+def test_enterprise_attack_cache_shares_successful_alias_lookups_within_document():
+    mapping = "ctibutler-mitre-attack-enterprise-id"
+    objects = [{"type": "attack-pattern"}]
+    cache = {}
+    with mock.patch.object(STIXObjectRetriever, "get_attack_object", return_value=objects) as get:
+        for value in ("T1574.002", "T1574.001", "T1574.002"):
+            assert retrieve_stix_objects(mapping, value, enterprise_attack_cache=cache) == objects
+        get.assert_called_once_with("enterprise", "T1574.001")
+        assert retrieve_stix_objects(mapping, "T1574.001", enterprise_attack_cache={}) == objects
+        assert get.call_count == 2
+
+
+def test_enterprise_attack_cache_leaves_unavailable_results_retryable():
+    mapping = "ctibutler-mitre-attack-enterprise-id"
+    objects = [{"type": "attack-pattern"}]
+    cache = {}
+    with mock.patch.object(STIXObjectRetriever, "get_attack_object", side_effect=[[], objects]) as get:
+        with pytest.raises(MinorException):
+            retrieve_stix_objects(mapping, "T1574.002", enterprise_attack_cache=cache)
+        assert not cache
+        assert retrieve_stix_objects(mapping, "T1574.002", enterprise_attack_cache=cache) == objects
+        assert get.call_count == 2

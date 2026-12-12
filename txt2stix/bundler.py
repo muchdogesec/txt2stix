@@ -137,6 +137,7 @@ class txt2stixBundler:
             confidence=confidence,
         )
         self.prefetched_cve_objects = {}
+        self.enterprise_attack_cache = {}
         self.added_objects = set()
         self.set_defaults()
 
