@@ -517,3 +517,50 @@ def test_log_notes_only_serializes_at_debug_level(caplog, level, should_serializ
         log_notes({"results": []}, "Extractions")
 
     assert dumps.called == should_serialize
+
+
+
+def test_new_extraction_can_be_saved_before_processing_failure():
+    from txt2stix.txt2stix import Txt2StixData
+
+    data = Txt2StixData(extractions={})
+    calls = mock.Mock()
+    calls.extract.return_value = data
+    calls.process.side_effect = ValueError("invalid processing result")
+    with (
+        mock.patch("txt2stix.txt2stix.extraction_phase", calls.extract),
+        mock.patch("txt2stix.txt2stix.processing_phase", calls.process),
+    ):
+        with pytest.raises(ValueError, match="invalid processing result"):
+            run_txt2stix(mock.Mock(), "fixture", {}, strict=True, on_extracted=calls.persist)
+    assert [record[0] for record in calls.mock_calls] == ["extract", "persist", "process"]
+    calls.persist.assert_called_once_with(data)
+
+
+def test_checkpoint_callback_is_skipped_when_replaying_saved_extraction():
+    from txt2stix.txt2stix import Txt2StixData
+
+    data = Txt2StixData(extractions={})
+    persist = mock.Mock()
+    with (
+        mock.patch("txt2stix.txt2stix.extraction_phase") as extract,
+        mock.patch("txt2stix.txt2stix.processing_phase") as process,
+    ):
+        result = run_txt2stix(mock.Mock(), "fixture", {}, txt2stix_data=data, on_extracted=persist)
+    extract.assert_not_called()
+    persist.assert_not_called()
+    process.assert_called_once()
+    assert result is data
+
+
+def test_checkpoint_callback_failure_stops_before_bundle_processing():
+    from txt2stix.txt2stix import Txt2StixData
+
+    persist = mock.Mock(side_effect=RuntimeError("checkpoint storage unavailable"))
+    with (
+        mock.patch("txt2stix.txt2stix.extraction_phase", return_value=Txt2StixData(extractions={})),
+        mock.patch("txt2stix.txt2stix.processing_phase") as process,
+    ):
+        with pytest.raises(RuntimeError, match="checkpoint storage unavailable"):
+            run_txt2stix(mock.Mock(), "fixture", {}, strict=True, on_extracted=persist)
+    process.assert_not_called()
