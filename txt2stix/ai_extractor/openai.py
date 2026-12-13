@@ -1,4 +1,5 @@
    
+import json
 import logging
 import os
 from txt2stix.ai_extractor import prompts
@@ -40,6 +41,11 @@ class OpenAIExtractor(BaseAIExtractor, provider="openai"):
             with provider_usage_stage("entities"):
                 return extract_with_source_evidence(self.llm, input_text, extractors)
         return super().extract_objects(input_text, extractors)
+
+    def extract_relationships(self, input_text, extractions, relationship_types):
+        if self.llm.model == "gpt-6-luna" and isinstance(extractions, list):
+            extractions = json.dumps(extractions, ensure_ascii=False, separators=(",", ":"))
+        return super().extract_relationships(input_text, extractions, relationship_types)
 
     def count_tokens(self, text):
         try:

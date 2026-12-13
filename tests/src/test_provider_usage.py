@@ -7,6 +7,7 @@ import pytest
 from llama_index.core.callbacks import CBEventType, EventPayload
 
 from txt2stix.ai_extractor import prompts
+from txt2stix.ai_extractor.data_models import RelationshipList
 from txt2stix.ai_extractor.openai import OpenAIExtractor
 from txt2stix.ai_extractor.usage import collect_provider_usage
 
@@ -93,6 +94,29 @@ def test_logs_one_provider_usage_record_without_content(
     expected_logs = [dict(expected[0], stage=stage)] if stage else expected
     assert records == (expected_logs if enabled else [])
     assert captured == (expected if collect else [])
+
+@pytest.mark.parametrize("model", ["gpt-6-luna", "gpt-4o-mini"])
+def test_relationship_payload_preserves_extraction_fields(model, monkeypatch):
+    extractor = OpenAIExtractor(model=model, api_key="fixture")
+    response = RelationshipList(success=True, relationships=[])
+    program = Mock(return_value=response)
+    monkeypatch.setattr(extractor, "_get_relationship_program", lambda: program)
+    extractions = [
+        {"id": "ex-0", "type": "domain", "value": "a.example", "start_index": [8, 99]},
+        {"id": "ex-1", "type": "tool", "value": "réseau", "original_text": "réseau"},
+    ]
+    expected = [row.copy() for row in extractions]
+
+    assert extractor.extract_relationships("report", extractions, ["uses"]) is response
+
+    supplied = program.call_args.kwargs["extractions"]
+    if model == "gpt-6-luna":
+        assert supplied == json.dumps(expected, ensure_ascii=False, separators=(",", ":"))
+        assert json.loads(supplied) == expected
+    else:
+        assert supplied is extractions
+    assert extractions == expected
+
 
 def test_attack_flow_inputs_include_platforms_without_requiring_metadata(monkeypatch):
     extractor = OpenAIExtractor(model="gpt-6-luna", api_key="fixture")
