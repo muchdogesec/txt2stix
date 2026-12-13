@@ -594,13 +594,13 @@ ai_cve_id:
   type: ai
   dogesec_web: true
   name: 'CVE'
-  description: 'CVEs IDs always take the format; `CVE-YYYY-NNNNN` (e.g. `CVE-2022-29098`) or `CVE-YYYY-NNNN` (e.g. `CVE-1999-0007`).'
+  description: 'CVE identifiers use a four-digit year and a sequence of four or more digits.'
   notes: 'pattern_cve_id legacy extraction also exists if you cannot use AI'
   created: 2020-01-01
   modified:  2020-01-01
   created_by: dogesec
   version: 1.0.0
-  prompt_base: 'Extract all CVE IDs from the text.'
+  prompt_base: 'Extract every CVE ID explicitly present in the text. The year has four digits and the sequence has four or more digits. Preserve the complete sequence, including leading zeros in four-digit sequences.'
   prompt_helper: ''
   prompt_conversion: ''
   test_cases: generic_cve_id
