@@ -889,3 +889,28 @@ def test_ai_and_literal_enterprise_alias_share_one_graph_object():
     assert not any(obj["type"] == "relationship" for obj in bundler.bundle.objects)
     tactics = {"enterprise-attack": {"defense-evasion": {"external_references": [{"external_id": "TA0005"}]}}}
     assert set(get_techniques_from_extracted_objects(bundler.bundle.objects, tactics)) == {"T1574.001"}
+
+
+def test_relationship_endpoints_are_report_local(bundler):
+    bundler.id_map["ex1"] = ["previous"]
+    bundler.id_value_map["previous"] = "previous value"
+    other = txt2stixBundler("next", None, "clear", "", 0, [], [])
+    other.id_map["ex2"] = ["current"]
+    rel = dict(source_ref="ex1", target_ref="ex2", relationship_type="uses")
+    with patch.object(other, "add_standard_relationship") as add:
+        other.add_ai_relationship(rel)
+        add.assert_not_called()
+        other.id_map["ex1"] = ["local"]
+        other.add_ai_relationship(rel)
+        add.assert_called_once_with("local", "current", "uses")
+    assert "previous" not in other.id_value_map
+    assert bundler.id_map["ex1"] == ["previous"]
+
+
+def test_failed_conversion_does_not_publish_relationship_mapping(bundler):
+    bundler.all_extractors = {"source": MagicMock(stix_mapping="domain-name")}
+    with patch.object(bundler, "new_indicator", return_value={}), patch(
+        "txt2stix.bundler.build_observables", return_value=([{}], ["absent"])
+    ), patch("txt2stix.bundler.parse_stix", side_effect=ValueError("bad object")):
+        bundler.process_observables([{"id": "ex1", "value": "example.org", "type": "source"}])
+    assert "ex1" not in bundler.id_map

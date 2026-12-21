@@ -53,9 +53,6 @@ class txt2stixBundler:
     identity = None
     object_marking_refs = []
     uuid = None
-    id_map = dict()
-    id_value_map = dict()
-    _flow_objects = []
     default_identity = TXT2STIX_IDENTITY
     default_marking = TXT2STIX_MARKING
     cve_lookup = None
@@ -77,6 +74,10 @@ class txt2stixBundler:
         admiralty_information_credibility=None,
         pap_level=None,
     ) -> None:
+        # Extraction IDs repeat between reports handled by the same worker.
+        self.id_map = {}
+        self.id_value_map = {}
+        self._flow_objects = []
         self.observables_processed = 0
         self.created = created or dt.now(tz=UTC)
         self.all_extractors = extractors
@@ -266,12 +267,13 @@ class txt2stixBundler:
             raise MinorException(
                 f"build observable returns {objects} from extraction: {extracted_dict}"
             )
-        self.id_map[extracted_id] = related_refs
 
         for sdo in objects:
             sdo = parse_stix(sdo, allow_custom=True)
             self.add_ref(sdo)
 
+        # Only publish the mapping after every endpoint has been added.
+        self.id_map[extracted_id] = related_refs
         if stix_mapping == "vulmatch-cve-id" and self.cve_lookup is not None:
             extracted_dict["cve_object_id"] = objects[0]["id"]
             extracted_dict["cve_provisional"] = objects[0].get(
@@ -397,7 +399,6 @@ class txt2stixBundler:
                 ex["error"] = str(e)
 
     def process_relationships(self, observables):
-        print(observables)
         for relationship in observables:
             try:
                 self.add_ai_relationship(relationship)
