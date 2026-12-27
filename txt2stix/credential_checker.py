@@ -17,7 +17,7 @@ def check_llms():
     from txt2stix.txt2stix import parse_model
 
     auth_info = dict()
-    for model_name in ["openai", "deepseek", "gemini", "openrouter", "anthropic"]:
+    for model_name in ["openai", "deepseek", "gemini", "openrouter", "trustedrouter", "anthropic"]:
         try:
             model = parse_model(model_name)
             auth_info[model_name] = model.check_credential()
