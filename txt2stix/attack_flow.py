@@ -155,7 +155,7 @@ def get_techniques_from_extracted_objects(objects: dict, tactics: dict):
                 id=obj["external_references"][0]["external_id"],
                 platforms=[
                     platform
-                    for platform in obj["x_mitre_platforms"]
+                    for platform in obj.get("x_mitre_platforms", [])
                     if platform != "None"
                 ],
                 stix_obj=obj,
