@@ -243,6 +243,22 @@ def test_parse_domain_flow(
     assert {obj["id"] for obj in flow_objects} == expected_ids
 
 
+def test_technique_without_platforms_retains_its_tactic(dummy_objects):
+    technique = dummy_objects[0]
+    del technique["x_mitre_platforms"]
+    tactics = {
+        "ics-attack": {
+            "inhibit-response-function": {"external_references": [{"external_id": "TA0107"}]},
+        },
+    }
+
+    techniques = get_techniques_from_extracted_objects([technique], tactics)
+
+    assert techniques["T0814"]["platforms"] == []
+    assert techniques["T0814"]["possible_tactics"] == {"inhibit-response-function": "TA0107"}
+    assert techniques["T0814"]["stix_obj"] is technique
+
+
 def test_get_techniques_from_extracted_objects(dummy_objects):
     tactics = get_all_tactics()
     techniques = get_techniques_from_extracted_objects(dummy_objects, tactics)
