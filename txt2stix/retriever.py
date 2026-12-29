@@ -9,6 +9,7 @@ import dotenv, os
 import stix2
 import requests
 
+from txt2stix.catalog_retry import catalog_get
 from txt2stix.common import MinorException
 from txt2stix.lookups import generic_catalog_name, load_enterprise_attack_revoked_ids
 from txt2stix.utils import get_include_path
@@ -67,6 +68,7 @@ class STIXObjectRetriever:
         else:
             raise UnsupportedRemoteExtraction("The type `%s` is not supported", host)
 
+        self.catalog = host
         self.session = requests.Session()
         self.session.headers.update(
             {
@@ -90,7 +92,7 @@ class STIXObjectRetriever:
             retval = dict(version=params["attack_version"])
         else:
             version_url = urljoin(self.api_root, f"v1/attack-{matrix}/versions/installed/")
-            version = self.session.get(version_url, timeout=LOOKUP_TIMEOUT)
+            version = catalog_get(self.session, self.catalog, version_url, timeout=LOOKUP_TIMEOUT)
             version.raise_for_status()
             retval = dict(version=version.json()["latest"])
         for tac in tactics:
@@ -115,7 +117,7 @@ class STIXObjectRetriever:
     
     def retrieve_object_by_id(self, id, type):
         endpoint = urljoin(self.api_root, f"v1/{type}/objects/{id}/")
-        resp = self.session.get(endpoint, params=_attack_params(type), timeout=LOOKUP_TIMEOUT)
+        resp = catalog_get(self.session, self.catalog, endpoint, params=_attack_params(type), timeout=LOOKUP_TIMEOUT)
         resp.raise_for_status()
         return [resp.json()]
 
@@ -123,7 +125,7 @@ class STIXObjectRetriever:
         """Resolve unversioned CVEs in a bounded page keyed by canonical name."""
         endpoint = urljoin(self.api_root, "v1/cve/objects/")
         expected = set(identifiers)
-        response = self.session.get(
+        response = catalog_get(self.session, self.catalog,
             endpoint,
             params={"cve_id": ",".join(identifiers), "page_size": len(identifiers)},
             timeout=LOOKUP_TIMEOUT,
@@ -166,7 +168,7 @@ class STIXObjectRetriever:
         page = 1
         query_params = query_params or {}
         while True:
-            resp = self.session.get(
+            resp = catalog_get(self.session, self.catalog,
                 endpoint,
                 params=dict(page=page, page_size=50, **query_params),
                 timeout=LOOKUP_TIMEOUT,
