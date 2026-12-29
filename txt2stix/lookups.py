@@ -15,6 +15,18 @@ ENTERPRISE_ATTACK_REVOKED_IDS = "mitre_attack_enterprise_revoked_ids_v18_0.json"
 ASCII_REGEX_EQUIVALENTS = str.maketrans("İıſK", "iisk")
 
 
+# These bare words in the generated lists are ordinary vocabulary. Require
+# an explicit catalog ID instead of inferring a framework object from them.
+GENERIC_CATALOG_NAMES = {
+    "ctibutler-mitre-atlas-name": {"data", "model"},
+    "ctibutler-disarm-name": {"content", "none"},
+}
+
+
+def generic_catalog_name(mapping, term):
+    return mapping in GENERIC_CATALOG_NAMES and term.strip().casefold() in GENERIC_CATALOG_NAMES[mapping]
+
+
 @lru_cache(maxsize=8)
 def load_enterprise_attack_revoked_ids(lookup_dir: Path) -> dict[str, str]:
     mapping_path = lookup_dir / ENTERPRISE_ATTACK_REVOKED_IDS
@@ -36,6 +48,8 @@ def load_lookup(extractor):
 def find_all(extractor, input_str, start_id=0):
     retval = {}
     for term in extractor.terms:
+        if generic_catalog_name(extractor.stix_mapping, term):
+            continue
         indexes = find_get_indexes_re(term, input_str)
         observed = {"value": term, "start_index":[], "stix_mapping": extractor.stix_mapping, "type": extractor.slug}
         for index in indexes:
@@ -63,6 +77,8 @@ def extract_all(extractors, input_str):
     ).lower()
     for term, stix_mapping, slug in terms_ex:
         if term.isascii() and term.lower() not in comparable_text:
+            continue
+        if generic_catalog_name(stix_mapping, term):
             continue
         indexes = set(find_get_indexes_re(term, input_str))
         difference = list(indexes.difference(seen_indexes))

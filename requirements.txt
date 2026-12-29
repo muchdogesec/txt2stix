@@ -158,7 +158,9 @@ propcache==0.3.2
     #   aiohttp
     #   yarl
 pycountry==24.6.1
-    # via schwifty
+    # via
+    #   schwifty
+    #   txt2stix (pyproject.toml)
 pydantic==2.11.7
     # via
     #   banks

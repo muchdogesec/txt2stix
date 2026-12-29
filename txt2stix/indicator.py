@@ -16,6 +16,7 @@ import logging
 from stix2extensions.tools import creditcard2stix, crypto2stix
 from typing import TYPE_CHECKING
 
+import requests
 import validators
 
 from txt2stix.pattern.extractors.others.phonenumber_extractor import (
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
 
 from .common import TXT2STIX_IDENTITY, TXT2STIX_MARKING, UUID_NAMESPACE, MinorException
 
-from .retriever import retrieve_stix_objects
+from .retriever import resolve_catalog_name, retrieve_stix_objects
 from .cve import CVE_MAPPING, normalize_cve_id, provisional_cve
 
 logger = logging.getLogger("txt2stix.indicator")
@@ -92,6 +93,33 @@ def get_iban_details(number) -> tuple[str, str]:
     return number[:2], None
 
 
+# STIX File requires a name or hash. A MIME mapping is optional. Keep
+# extraction and domain detection rules unchanged for unclassified text.
+_FILE_SUFFIXES = {
+    ".cgi", ".dat", ".lnk", ".php", ".plist", ".ps1", ".pth", ".pyd",
+    ".service", ".sys", ".tmp", ".vbs",
+}
+_DOTFILES = {".env", ".bashrc", ".profile", ".htaccess", ".gitignore", ".ds_store"}
+
+
+def _file_properties(value, mapping):
+    path = parse_path(value)
+    if (
+        not path.name or path.name in {".", ".."} or not path.name.strip()
+        or value.endswith(("/", "\\"))
+        or re.search(r"[\x00-\x1f\x7f]", value)
+        or "://" in value
+        or (mapping == "file" and path.name != value)
+    ):
+        raise BadDataException("invalid file name or path")
+    mime = validate_file_mimetype(path.name.lower())
+    if mime:
+        return {"mime_type": mime}
+    if path.suffix.lower() in _FILE_SUFFIXES or path.name.lower() in _DOTFILES:
+        return {}
+    raise BadDataException("unrecognized file extension")
+
+
 def build_observables(
     bundler: txt2stixBundler, stix_mapping, indicator, extracted_value, extractor
 ):
@@ -101,8 +129,15 @@ def build_observables(
         )
     except BadDataException:
         raise
+    except MinorException as e:
+        raise BadDataException(str(e)) from e
+    except requests.HTTPError as e:
+        status = e.response.status_code if e.response is not None else "unknown"
+        raise BadDataException(f"catalog lookup HTTP {status}") from e
+    except requests.RequestException as e:
+        raise BadDataException(f"catalog lookup failed ({type(e).__name__})") from e
     except Exception as e:
-        raise BadDataException("unknown data error") from e
+        raise BadDataException(f"observable conversion failed ({type(e).__name__})") from e
 
 
 def _build_observables(
@@ -126,6 +161,10 @@ def _build_observables(
     ):
         prefetched = bundler.prefetched_cve_objects[extracted_value]
         retrieved_objects = [prefetched] if prefetched is not None else []
+    elif stix_mapping in (
+        "ctibutler-mitre-atlas-name", "ctibutler-disarm-name", "ctibutler-sector-name"
+    ):
+        retrieved_objects = resolve_catalog_name(stix_mapping, extracted_value)
     elif stix_mapping == "ctibutler-mitre-attack-enterprise-id":
         retrieved_objects = retrieve_stix_objects(
             stix_mapping, extracted_value, enterprise_attack_cache=bundler.enterprise_attack_cache,
@@ -301,10 +340,8 @@ def _build_observables(
             )
         )
 
-    mimetype = validate_file_mimetype(extracted_value)
-    if stix_mapping in ["file", "directory-file"]:
-        if not mimetype:
-            raise BadDataException(f"invalid file extension in `{extracted_value}`")
+    if stix_mapping in ("file", "directory-file"):
+        file_properties = _file_properties(extracted_value, stix_mapping)
 
     if stix_mapping == "file":
         file = dict_to_stix2(
@@ -312,7 +349,7 @@ def _build_observables(
                 "type": "file",
                 "spec_version": "2.1",
                 "name": extracted_value,
-                "mime_type": mimetype,
+                **file_properties,
             }
         )
         indicator["name"] = f"File name: {extracted_value}"
@@ -358,7 +395,7 @@ def _build_observables(
                 "type": "file",
                 "spec_version": "2.1",
                 "name": path.name,
-                "mime_type": mimetype,
+                **file_properties,
                 "parent_directory_ref": dir_obj.id,
             }
         )
