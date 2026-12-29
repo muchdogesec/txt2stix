@@ -1,5 +1,8 @@
 import logging
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urljoin
 import dotenv, os
@@ -7,7 +10,7 @@ import stix2
 import requests
 
 from txt2stix.common import MinorException
-from txt2stix.lookups import load_enterprise_attack_revoked_ids
+from txt2stix.lookups import generic_catalog_name, load_enterprise_attack_revoked_ids
 from txt2stix.utils import get_include_path
 
 dotenv.load_dotenv()
@@ -15,6 +18,34 @@ dotenv.load_dotenv()
 LOOKUP_TIMEOUT = (5, 30)
 CVE_LOOKUP_BATCH_SIZE = 50
 MIN_CVES_FOR_PREFETCH = 8
+
+
+_attack_versions = ContextVar("txt2stix_attack_versions", default=None)
+
+
+@contextmanager
+def attack_versions(versions):
+    """Pin only the specified ATT&CK matrices for one saved-document replay."""
+    pins = {}
+    for matrix, version in versions.items():
+        if matrix not in {"enterprise", "mobile", "ics"}:
+            raise ValueError("unknown ATT&CK matrix")
+        if not isinstance(version, str) or not re.fullmatch(r"v?[0-9]{1,3}(?:[.][0-9]{1,3})?", version):
+            raise ValueError("invalid ATT&CK version")
+        pins[matrix] = version
+    token = _attack_versions.set(pins)
+    try:
+        yield
+    finally:
+        _attack_versions.reset(token)
+
+
+def _attack_params(catalog):
+    if catalog.startswith("attack-"):
+        pin = (_attack_versions.get() or {}).get(catalog.removeprefix("attack-"))
+        if pin:
+            return {"attack_version": pin}
+    return {}
 
 
 class UnsupportedRemoteExtraction(MinorException):
@@ -45,17 +76,23 @@ class STIXObjectRetriever:
 
     def get_attack_object(self, matrix, attack_id):
         endpoint = urljoin(self.api_root, f"v1/attack-{matrix}/objects/{attack_id}/")
-        return self._retrieve_objects(endpoint)
+        return self._retrieve_objects(endpoint, query_params=_attack_params(f"attack-{matrix}"))
 
     def get_attack_tactics(self, matrix):
         endpoint = urljoin(
             self.api_root, f"v1/attack-{matrix}/objects/?attack_type=Tactic"
         )
-        version_url = urljoin(self.api_root, f"v1/attack-{matrix}/versions/installed/")
-        tactics = self._retrieve_objects(endpoint)
-        version = self.session.get(version_url, timeout=LOOKUP_TIMEOUT)
-        version.raise_for_status()
-        retval = dict(version=version.json()["latest"])
+        params = _attack_params(f"attack-{matrix}")
+        tactics = self._retrieve_objects(endpoint, query_params=params)
+        if params:
+            if not tactics:
+                raise MinorException("no tactics for requested ATT&CK version")
+            retval = dict(version=params["attack_version"])
+        else:
+            version_url = urljoin(self.api_root, f"v1/attack-{matrix}/versions/installed/")
+            version = self.session.get(version_url, timeout=LOOKUP_TIMEOUT)
+            version.raise_for_status()
+            retval = dict(version=version.json()["latest"])
         for tac in tactics:
             retval[tac["x_mitre_shortname"]] = tac
             retval[tac["external_references"][0]["external_id"]] = tac
@@ -64,19 +101,21 @@ class STIXObjectRetriever:
     def get_attack_objects(self, matrix, attack_ids):
         endpoint = urljoin(
             self.api_root,
-            f"v1/attack-{matrix}/objects/?attack_id={','.join(attack_ids)}",
+            f"v1/attack-{matrix}/objects/",
         )
-        return self._retrieve_objects(endpoint)
+        return self._retrieve_objects(
+            endpoint, query_params=dict(attack_id=",".join(attack_ids), **_attack_params(f"attack-{matrix}"))
+        )
 
     def get_objects_by_id(self, id, type, **query_params):
         return self._retrieve_objects(
             urljoin(self.api_root, f"v1/{type}/objects/{id}/"),
-            query_params=query_params,
+            query_params={**query_params, **_attack_params(type)},
         )
     
     def retrieve_object_by_id(self, id, type):
         endpoint = urljoin(self.api_root, f"v1/{type}/objects/{id}/")
-        resp = self.session.get(endpoint, timeout=LOOKUP_TIMEOUT)
+        resp = self.session.get(endpoint, params=_attack_params(type), timeout=LOOKUP_TIMEOUT)
         resp.raise_for_status()
         return [resp.json()]
 
@@ -112,13 +151,14 @@ class STIXObjectRetriever:
 
     def get_objects_by_name(self, name, type, **query_params):
         return self._retrieve_objects(
-            urljoin(self.api_root, f"v1/{type}/objects/?name={name}"),
-            query_params=query_params,
+            urljoin(self.api_root, f"v1/{type}/objects/"),
+            query_params=dict(query_params, name=name, **_attack_params(type)),
         )
 
     def get_objects_by_alias(self, alias, type):
         return self._retrieve_objects(
-            urljoin(self.api_root, f"v1/{type}/objects/?alias={alias}")
+            urljoin(self.api_root, f"v1/{type}/objects/"),
+            query_params=dict(alias=alias, **_attack_params(type)),
         )
 
     def _retrieve_objects(self, endpoint, key="objects", query_params=None):
@@ -143,8 +183,54 @@ class STIXObjectRetriever:
 
 
 def canonical_enterprise_attack_id(value):
+    if _attack_params("attack-enterprise"):
+        return value
     aliases = load_enterprise_attack_revoked_ids(Path(get_include_path()) / "lookups")
     return aliases.get(value, value)
+
+
+@lru_cache(maxsize=1)
+def _country_codes():
+    import pycountry
+
+    codes = {}
+    for country in pycountry.countries:
+        for field in ("alpha_2", "alpha_3", "name", "official_name", "common_name"):
+            name = getattr(country, field, None)
+            if name:
+                key = name.casefold()
+                if codes.setdefault(key, country.alpha_2) != country.alpha_2:
+                    codes[key] = None
+    return codes
+
+
+def country_code(value):
+    # No fuzzy search: a region, substring or unknown code is not a country.
+    code = _country_codes().get(value.strip().casefold())
+    if not code:
+        raise MinorException("unresolved ISO 3166 country")
+    return code
+
+
+def resolve_catalog_name(mapping, value):
+    """Resolve one exact extraction, leaving the broad search API unchanged."""
+    if generic_catalog_name(mapping, value):
+        raise MinorException("generic catalog name requires an explicit ID")
+    name = value.strip()
+    if mapping == "ctibutler-sector-name" and name.casefold() == "unknown":
+        raise MinorException("unresolved sector classification")
+    if not name:
+        raise MinorException("empty catalog name")
+    host, _, knowledge_base = mapping.partition("-")
+    candidates = _retrieve_stix_objects(host, knowledge_base, name)
+    matches = [
+        obj for obj in candidates
+        if (obj.get("name") or "").strip().casefold() == name.casefold()
+        and not obj.get("revoked") and not obj.get("x_mitre_deprecated")
+    ]
+    if len(matches) != 1:
+        raise MinorException(f"expected one exact active catalog name, found {len(matches)}")
+    return matches
 
 
 def _retrieve_stix_objects(host, knowledge_base, filter_value):
@@ -176,9 +262,15 @@ def _retrieve_stix_objects(host, knowledge_base, filter_value):
         case "location":
             return retreiver.get_location_objects(filter_value)
         case "location-with-regions":
-            locations = retreiver.get_location_bundle(filter_value)
-            locations.sort(key=lambda x: int(x.get('country') == filter_value), reverse=True)
-            return locations
+            code = country_code(filter_value)
+            locations = retreiver.get_location_bundle(code)
+            countries = [
+                obj for obj in locations
+                if obj.get("type") == "location" and (obj.get("country") or "").upper() == code
+            ]
+            if len(countries) != 1:
+                raise MinorException("expected one matching country in location bundle")
+            return countries + [obj for obj in locations if obj is not countries[0]]
 
         ### ATT&CK by Name
         case "mitre-attack-enterprise-name":
@@ -242,6 +334,9 @@ def retrieve_stix_objects(stix_mapping: str, filter_value, host=None, *, enterpr
         enterprise_attack_cache = None
     if enterprise_attack_cache is not None:
         canonical_id = canonical_enterprise_attack_id(filter_value)
+        version = _attack_params("attack-enterprise").get("attack_version")
+        if version:
+            canonical_id = (version, canonical_id)
         if canonical_id in enterprise_attack_cache:
             return enterprise_attack_cache[canonical_id]
     try:
