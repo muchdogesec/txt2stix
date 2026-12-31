@@ -121,6 +121,43 @@ class STIXObjectRetriever:
         resp.raise_for_status()
         return [resp.json()]
 
+    def get_cve_metadata(self, vulnerability, missing_refs):
+        """Return only the exact requested creator and marking objects."""
+        cve = vulnerability["name"]
+        if not re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", cve) or not missing_refs:
+            return []
+        endpoint = urljoin(self.api_root, f"v1/cve/objects/{cve}/bundle/")
+        response = catalog_get(
+            self.session, self.catalog, endpoint,
+            params={
+                "cve_version": vulnerability["modified"],
+                "object_type": "identity,marking-definition",
+                "include_x_cpes_vulnerable": "false",
+                "include_x_cpes_not_vulnerable": "false",
+                "include_attack": "false",
+                "include_capec": "false",
+                "include_cwe": "false",
+                "include_epss": "false",
+                "include_kev": "false",
+                "page_size": 25,
+            },
+            timeout=(3, 5),
+        )
+        response.raise_for_status()
+        page = response.json()
+        if len(page["objects"]) != page["total_results_count"]:
+            return []
+        matched = {}
+        for obj in page["objects"]:
+            ref = obj["id"]
+            if ref not in missing_refs:
+                continue
+            kind = ref.split("--", 1)[0]
+            if kind not in {"identity", "marking-definition"} or obj["type"] != kind or ref in matched:
+                raise ValueError("Vulmatch returned ambiguous CVE metadata")
+            matched[ref] = obj
+        return list(matched.values())
+
     def get_cve_objects(self, identifiers):
         """Resolve unversioned CVEs in a bounded page keyed by canonical name."""
         endpoint = urljoin(self.api_root, "v1/cve/objects/")

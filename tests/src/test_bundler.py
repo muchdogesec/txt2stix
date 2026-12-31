@@ -807,6 +807,33 @@ def test_to_json__with_object_refs(bundler):
     assert report["object_refs"] == ["ipv4-addr--0a4dd580-16b8-482c-93bd-8f5f004f8082"]
 
 
+def test_cve_creator_is_exported_without_enlarging_relationship_endpoints(bundler):
+    creator = Identity(name="Catalog creator")
+    cve = {
+        "type": "vulnerability",
+        "spec_version": "2.1",
+        "id": f"vulnerability--{uuid.uuid4()}",
+        "name": "CVE-2025-1234",
+        "created": "2025-01-01T00:00:00Z",
+        "modified": "2025-01-01T00:00:00Z",
+        "created_by_ref": creator.id,
+    }
+    other_cve = dict(cve, id=f"vulnerability--{uuid.uuid4()}", name="CVE-2025-1235")
+    bundler.imported_cve_objects = {obj["id"]: obj for obj in (cve, other_cve)}
+    bundler.id_map["extracted-cve"] = [cve["id"]]
+    bundler.report["object_refs"] = [cve["id"]]
+    with patch("txt2stix.bundler.STIXObjectRetriever") as retriever:
+        lookup = retriever.return_value.get_cve_metadata
+        lookup.return_value = [dict(creator)]
+        bundle = json.loads(bundler.to_json())
+
+    lookup.assert_called_once_with(cve, {creator.id})
+    assert creator.id in {obj["id"] for obj in bundle["objects"]}
+    report = next(obj for obj in bundle["objects"] if obj["type"] == "report")
+    assert report["object_refs"] == [cve["id"]]
+    assert bundler.id_map["extracted-cve"] == [cve["id"]]
+
+
 def test_prefetched_cve_bundle_records_missing_value_without_refetch(bundler):
     from txt2stix import get_all_extractors
 
