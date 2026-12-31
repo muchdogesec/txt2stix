@@ -4,6 +4,7 @@ from stix2 import (
     MarkingDefinition,
     Bundle,
 )
+from stix2.exceptions import STIXError
 from stix2.parsing import dict_to_stix2, parse as parse_stix
 from stix2.serialization import serialize
 from stix2validator.v21.shoulds import relationships_strict
@@ -25,7 +26,7 @@ from datetime import UTC, datetime as dt
 import uuid
 import json
 from .indicator import build_observables
-from .retriever import prefetch_cve_objects
+from .retriever import STIXObjectRetriever, prefetch_cve_objects
 from .tlp_levels import TLP_LEVEL, TLP_2_0_EXTENSION_DEFINITION
 from .admiralty import (
     ADMIRALTY_INFORMATION_CREDIBILITY,
@@ -138,6 +139,7 @@ class txt2stixBundler:
             confidence=confidence,
         )
         self.prefetched_cve_objects = {}
+        self.imported_cve_objects = {}
         self.enterprise_attack_cache = {}
         self.added_objects = set()
         self.set_defaults()
@@ -272,6 +274,11 @@ class txt2stixBundler:
             sdo = parse_stix(sdo, allow_custom=True)
             self.add_ref(sdo)
 
+        if stix_mapping == "vulmatch-cve-id":
+            cve = objects[0]
+            if cve.get("type") == "vulnerability" and not cve.get("x_txt2stix_provisional"):
+                self.imported_cve_objects[cve["id"]] = cve
+
         # Only publish the mapping after every endpoint has been added.
         self.id_map[extracted_id] = related_refs
         if stix_mapping == "vulmatch-cve-id" and self.cve_lookup is not None:
@@ -371,7 +378,34 @@ class txt2stixBundler:
             logger.debug(error)
         return parse_stix(relationship, allow_custom=True)
 
+    def add_cve_metadata(self):
+        """Complete imported CVE metadata without changing extracted endpoint mappings."""
+        attempted = set()
+        retriever = None
+        for cve in self.imported_cve_objects.values():
+            refs = set(cve.get("object_marking_refs", ()))
+            if creator := cve.get("created_by_ref"):
+                refs.add(creator)
+            missing = refs - self.added_objects - attempted
+            if not missing:
+                continue
+            attempted.update(missing)
+            try:
+                if retriever is None:
+                    try:
+                        retriever = STIXObjectRetriever("vulmatch")
+                    except KeyError:
+                        return
+                objects = retriever.get_cve_metadata(cve, missing)
+                parsed = [parse_stix(obj, allow_custom=True) for obj in objects]
+            except (requests.RequestException, STIXError, KeyError, TypeError, ValueError) as error:
+                logger.debug("Could not resolve CVE metadata (%s)", type(error).__name__)
+                continue
+            for obj in parsed:
+                self.add_ref(obj, is_report_object=False)
+
     def to_json(self):
+        self.add_cve_metadata()
         report_index = self.bundle.objects.index(self.report)
         if not self.report['object_refs']:
             self.report['object_refs'] = [self.identity['id']]
