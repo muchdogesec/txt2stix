@@ -43,7 +43,7 @@ source txt2stix-venv/bin/activate
 pip3 install txt2stix
 ```
 
-Note, by default txt2stix will install OpenAI to use as the AI provider. You can also use Anthropic, Gemini, OpenRouter or Deepseek. You need to install these manually if you plan to use them as follows (remove those that don't apply)
+Note, by default txt2stix will install OpenAI to use as the AI provider. TrustedRouter works with the default install too. You can also use Anthropic, Gemini, OpenRouter or Deepseek. You need to install these manually if you plan to use them as follows (remove those that don't apply)
 
 ```shell
 pip3 install txt2stix[deepseek,gemini,anthropic,openrouter]
@@ -81,6 +81,7 @@ It will return a response to show what API keys are working
     deepseek    : unsupported     –
     gemini      : unsupported     –
     openrouter  : unsupported     –
+    trustedrouter: unauthorized    ✖
     anthropic   : unsupported     –
 ```
 
@@ -137,6 +138,7 @@ If any AI extractions, or AI relationship mode is set, you must set the followin
 * `--ai_settings_extractions` (`model:provider`, required if one or more AI extractions set):
 	* defines the `provider:model` to be used for extractions. You can supply more than one provider. Seperate with a space (e.g. `openrouter:openai/gpt-4o` `openrouter:deepseek/deepseek-chat`) If more than one provider passed, txt2stix will take extractions from all models, de-dupelicate them, and them package them in the output. Currently supports:
 		* Provider (env var required `OPENROUTER_API_KEY`): `openrouter:`, providers/models `openai/gpt-4o`, `deepseek/deepseek-chat` ([More here](https://openrouter.ai/models))
+		* Provider (env var required `TRUSTEDROUTER_API_KEY`): `trustedrouter:`, providers/models e.g.: `deepseek/deepseek-v4-flash`, `google/gemini-3.8-flash`, `x-ai/grok-4.7`, `z-ai/glm-5.4` ([More here](https://trustedrouter.com/models?utm_source=txt2stix), or as JSON at https://api.trustedrouter.com/v1/models)
 		* Provider (env var required `OPENAI_API_KEY`): `openai:`, models e.g.: `gpt-4o`, `gpt-4o-mini`, `gpt-4-turbo`, `gpt-4` ([More here](https://platform.openai.com/docs/models))
 		* Provider (env var required `ANTHROPIC_API_KEY`): `anthropic:`, models e.g.: `claude-3-5-sonnet-latest`, `claude-3-5-haiku-latest`, `claude-3-opus-latest` ([More here](https://docs.anthropic.com/en/docs/about-claude/models))
 		* Provider (env var required `GOOGLE_API_KEY`): `gemini:models/`, models: `gemini-1.5-pro-latest`, `gemini-1.5-flash-latest` ([More here](https://ai.google.dev/gemini-api/docs/models/gemini))

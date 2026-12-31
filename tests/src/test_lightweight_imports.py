@@ -16,7 +16,7 @@ def test_metadata_and_model_validation_do_not_import_processing_dependencies():
         from txt2stix.ai_extractor import ALL_AI_EXTRACTORS, ModelError, validate_model_spec
 
         assert txt2stix.get_all_extractors()['pattern_ipv4_address_only'].type == 'pattern'
-        for provider in ('openai', 'anthropic', 'gemini', 'deepseek', 'openrouter'):
+        for provider in ('openai', 'anthropic', 'gemini', 'deepseek', 'openrouter', 'trustedrouter'):
             assert provider in ALL_AI_EXTRACTORS
             assert validate_model_spec(provider) == provider
             spec = provider + ':custom/model:variant'

@@ -8,6 +8,7 @@ from llama_index.core.callbacks import CBEventType, EventPayload
 
 from txt2stix.ai_extractor import prompts
 from txt2stix.ai_extractor.openai import OpenAIExtractor
+from txt2stix.ai_extractor.trustedrouter import TrustedRouterExtractor
 from txt2stix.ai_extractor.usage import collect_provider_usage
 
 
@@ -15,6 +16,7 @@ from txt2stix.ai_extractor.usage import collect_provider_usage
     ("openai", "gpt-4o-mini"),
     ("openai", "gpt-6-luna"),
     ("openrouter", "openai/gpt-4o-mini"),
+    ("trustedrouter", "deepseek/deepseek-v4-flash"),
 ])
 @pytest.mark.parametrize("stage", [None, "content_check"])
 @pytest.mark.parametrize("enabled", [False, True])
@@ -29,6 +31,8 @@ def test_logs_one_provider_usage_record_without_content(
         from txt2stix.ai_extractor.openrouter import OpenRouterExtractor
 
         extractor_class = OpenRouterExtractor
+    elif provider == "trustedrouter":
+        extractor_class = TrustedRouterExtractor
 
     def completion(request):
         assert request.url.path.endswith("/chat/completions")

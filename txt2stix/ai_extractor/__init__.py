@@ -28,7 +28,7 @@ class AIProviderInitializationError(ModelError):
 
 
 class LazyExtractorRegistry(Mapping):
-    _PROVIDER_MODULES = ["openai", "anthropic", "gemini", "deepseek", "openrouter"]
+    _PROVIDER_MODULES = ["openai", "anthropic", "gemini", "deepseek", "openrouter", "trustedrouter"]
     def __init__(self):
         self._providers = {provider: "." + provider for provider in self._PROVIDER_MODULES}
         self._loaded = {}
